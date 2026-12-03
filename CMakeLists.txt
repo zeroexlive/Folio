@@ -1,0 +1,179 @@
+cmake_minimum_required(VERSION 3.16)
+project(folio VERSION 2.5.3 LANGUAGES C)
+
+set(CMAKE_C_STANDARD 99)
+set(CMAKE_C_STANDARD_REQUIRED ON)
+
+option(FOLIO_CORE_ONLY "Build the testable core without GUI" OFF)
+option(FOLIO_ULTRALITE "Private SDL2 CPU-only profile" OFF)
+option(FOLIO_ULTRALITE_PRIVATE_SDL
+       "Confirm that SDL2_DIR points to the private UltraLite SDL build" OFF)
+option(FOLIO_SANITIZERS "Build Folio targets with ASan and UBSan" OFF)
+option(FOLIO_WARNINGS "Enable compiler warnings for Folio-owned targets" ON)
+option(FOLIO_REQUIRE_CLANGD "Fail configuration when clangd is unavailable" OFF)
+option(FOLIO_OFFLINE "Fail instead of downloading dependencies" OFF)
+option(BUILD_TESTING "Build Folio tests" ON)
+
+set(FOLIO_CUI_DIR "" CACHE PATH "Local checkout of CUI v1.5.0")
+set(CUI_PLATFORM "sdl2" CACHE STRING "CUI window backend")
+
+if(FOLIO_ULTRALITE AND NOT FOLIO_ULTRALITE_PRIVATE_SDL)
+  message(FATAL_ERROR
+    "FOLIO_ULTRALITE requires the private static SDL build. "
+    "Use scripts/build-ultralite.sh, which sets "
+    "FOLIO_ULTRALITE_PRIVATE_SDL=ON and SDL2_DIR.")
+endif()
+
+find_package(Threads REQUIRED)
+find_package(PkgConfig REQUIRED)
+pkg_check_modules(JSONC REQUIRED IMPORTED_TARGET json-c)
+pkg_check_modules(SQLITE REQUIRED IMPORTED_TARGET sqlite3)
+pkg_check_modules(ARCHIVE REQUIRED IMPORTED_TARGET libarchive)
+pkg_check_modules(VTERM QUIET IMPORTED_TARGET vterm)
+find_library(UTIL_LIBRARY util)
+
+function(folio_target_defaults target)
+  if(FOLIO_WARNINGS AND CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
+    target_compile_options(${target} PRIVATE -Wall -Wextra)
+  endif()
+  if(FOLIO_SANITIZERS)
+    if(NOT CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
+      message(FATAL_ERROR "FOLIO_SANITIZERS requires GCC or Clang")
+    endif()
+    target_compile_options(${target} PRIVATE
+      -fsanitize=address,undefined -fno-omit-frame-pointer)
+    target_link_options(${target} PRIVATE -fsanitize=address,undefined)
+  endif()
+endfunction()
+
+add_library(folio-core STATIC
+  core.c
+  editing.c
+  theme.c
+  lsp.c
+  workspace.c
+  tools_extra.c
+  preview_worker.c
+  piece.c
+  lsp_edit.c
+  pty_session.c
+  advanced.c
+  syntax.c
+  icon_theme.c
+  semantic.c
+  git_graph.c
+  explorer_fs.c
+  session_store.c
+  result_tag.c
+)
+folio_target_defaults(folio-core)
+target_link_libraries(folio-core PUBLIC
+  PkgConfig::JSONC
+  Threads::Threads
+  PkgConfig::SQLITE
+  PkgConfig::ARCHIVE
+)
+if(UTIL_LIBRARY)
+  target_link_libraries(folio-core PUBLIC ${UTIL_LIBRARY})
+endif()
+
+if(NOT FOLIO_CORE_ONLY)
+  if(FOLIO_CUI_DIR)
+    add_subdirectory("${FOLIO_CUI_DIR}" "${CMAKE_BINARY_DIR}/cui")
+  elseif(FOLIO_OFFLINE)
+    message(FATAL_ERROR
+      "FOLIO_OFFLINE=ON and FOLIO_CUI_DIR is not set; "
+      "provide a local CUI v1.5.0 checkout instead of downloading it.")
+  else()
+    include(FetchContent)
+    FetchContent_Declare(cui
+      GIT_REPOSITORY https://github.com/yappologistic/CUI.git
+      # v1.5.0, pinned to the exact commit verified for Folio 2.5.3.
+      GIT_TAG f9597a30d3bba4f7ef3e0f918e31c28bdcd4d2a3
+      GIT_SHALLOW TRUE
+    )
+    FetchContent_MakeAvailable(cui)
+  endif()
+
+  add_executable(folio main.c terminal_ui.c advanced_ui.c)
+  folio_target_defaults(folio)
+  if(FOLIO_ULTRALITE)
+    target_compile_definitions(folio PRIVATE FOLIO_ULTRALITE=1)
+  endif()
+  if(VTERM_FOUND)
+    target_compile_definitions(folio PRIVATE FOLIO_HAVE_VTERM=1)
+    target_link_libraries(folio PRIVATE PkgConfig::VTERM)
+  else()
+    message(WARNING
+      "libvterm not found: interactive PTY tab disabled; "
+      "task console remains available")
+  endif()
+
+  add_executable(folio-probe probe.c)
+  folio_target_defaults(folio-probe)
+  target_link_libraries(folio-probe PRIVATE cui::cui)
+  cui_app_target(folio-probe)
+
+  target_link_libraries(folio PRIVATE cui::cui folio-core)
+  cui_app_target(folio)
+
+  include(GNUInstallDirs)
+  install(TARGETS folio RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
+  install(FILES folio.desktop
+          DESTINATION ${CMAKE_INSTALL_DATADIR}/applications)
+  install(FILES extensions/folio-ext.py extensions/ext_host.cjs
+          DESTINATION ${CMAKE_INSTALL_DATADIR}/folio/extensions)
+  foreach(size 32 48 64 128 256 512)
+    install(FILES packaging/folio-${size}.png
+            DESTINATION ${CMAKE_INSTALL_DATADIR}/icons/hicolor/${size}x${size}/apps
+            RENAME folio.png)
+  endforeach()
+endif()
+
+if(BUILD_TESTING)
+  enable_testing()
+
+  function(folio_add_test target source test_name)
+    add_executable(${target} ${source})
+    folio_target_defaults(${target})
+    target_link_libraries(${target} PRIVATE folio-core)
+    # Keep assertions active in Release tests.
+    if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
+      target_compile_options(${target} PRIVATE -UNDEBUG)
+    endif()
+    add_test(NAME ${test_name} COMMAND ${target})
+    set_tests_properties(${test_name} PROPERTIES TIMEOUT 30)
+  endfunction()
+
+  folio_add_test(folio-core-test test_core.c core)
+  folio_add_test(folio-edit-test test_editing.c editing)
+  folio_add_test(folio-language-test test_theme_lsp.c theme_and_protocol)
+  folio_add_test(folio-workspace-test test_workspace.c workspace)
+  folio_add_test(folio-extra-test test_extra.c piece_and_preview)
+  folio_add_test(folio-pty-test test_pty.c pty_shell)
+  set_tests_properties(pty_shell PROPERTIES TIMEOUT 10)
+  folio_add_test(folio-advanced-test test_advanced.c advanced_editing)
+  folio_add_test(folio-new-test test_new.c icon_json_disk)
+  folio_add_test(folio-semantic-test test_semantic.c semantic_tokens)
+  folio_add_test(folio-graph-test test_graph.c git_graph)
+  folio_add_test(folio-explorer-fs-test tests/test_explorer_fs.c explorer_filesystem)
+  folio_add_test(folio-session-test tests/test_session_store.c session_recovery)
+  folio_add_test(folio-result-tag-test tests/test_result_tag.c result_tag)
+  find_package(Python3 COMPONENTS Interpreter QUIET)
+  if(Python3_Interpreter_FOUND)
+    add_test(NAME extension_manager
+      COMMAND ${Python3_EXECUTABLE}
+              ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_folio_ext.py)
+    set_tests_properties(extension_manager PROPERTIES TIMEOUT 30)
+  endif()
+
+  find_program(FOLIO_CLANGD clangd)
+  if(FOLIO_CLANGD)
+    add_test(NAME clangd_integration
+             COMMAND folio-language-test "${FOLIO_CLANGD}")
+    set_tests_properties(clangd_integration PROPERTIES TIMEOUT 30)
+  elseif(FOLIO_REQUIRE_CLANGD)
+    message(FATAL_ERROR
+      "FOLIO_REQUIRE_CLANGD=ON but clangd was not found in PATH")
+  endif()
+endif()

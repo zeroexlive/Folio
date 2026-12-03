@@ -1,0 +1,83 @@
+{
+    "buildPresets": [
+        {
+            "configurePreset": "desktop",
+            "name": "desktop"
+        },
+        {
+            "configurePreset": "core-test",
+            "name": "core-test"
+        },
+        {
+            "configurePreset": "core-sanitizers",
+            "name": "core-sanitizers"
+        },
+        {
+            "configurePreset": "glfw-experimental",
+            "name": "glfw-experimental"
+        }
+    ],
+    "configurePresets": [
+        {
+            "binaryDir": "${sourceDir}/build",
+            "cacheVariables": {
+                "CMAKE_BUILD_TYPE": "Release",
+                "CUI_BUILD_EXAMPLES": "OFF",
+                "CUI_BUILD_TESTS": "OFF",
+                "CUI_PLATFORM": "sdl2"
+            },
+            "generator": "Unix Makefiles",
+            "name": "desktop"
+        },
+        {
+            "binaryDir": "${sourceDir}/build-core",
+            "cacheVariables": {
+                "CMAKE_BUILD_TYPE": "Release",
+                "FOLIO_CORE_ONLY": "ON"
+            },
+            "generator": "Unix Makefiles",
+            "name": "core-test"
+        },
+        {
+            "binaryDir": "${sourceDir}/build-core-sanitizers",
+            "cacheVariables": {
+                "CMAKE_BUILD_TYPE": "Debug",
+                "FOLIO_SANITIZERS": "ON"
+            },
+            "inherits": "core-test",
+            "name": "core-sanitizers"
+        },
+        {
+            "binaryDir": "${sourceDir}/build-glfw",
+            "cacheVariables": {
+                "CUI_PLATFORM": "glfw"
+            },
+            "inherits": "desktop",
+            "name": "glfw-experimental"
+        }
+    ],
+    "testPresets": [
+        {
+            "configurePreset": "desktop",
+            "name": "desktop",
+            "output": {
+                "outputOnFailure": true
+            }
+        },
+        {
+            "configurePreset": "core-test",
+            "name": "core-test",
+            "output": {
+                "outputOnFailure": true
+            }
+        },
+        {
+            "configurePreset": "core-sanitizers",
+            "name": "core-sanitizers",
+            "output": {
+                "outputOnFailure": true
+            }
+        }
+    ],
+    "version": 3
+}

@@ -1,0 +1,84 @@
+# Folio 2.5.3 — development snapshot
+
+Folio is a native C99/CMake code editor using CUI v1.5.0 and SDL2, with
+json-c, SQLite, libarchive, POSIX threads, optional libvterm, and external
+Git/LSP tools. It targets modern and low-end Linux machines, including ARM,
+but ARM builds are not yet verified.
+
+This is an incremental development snapshot, not a stable release. The
+classic CUI editor is the default; the advanced editor is experimental.
+Documents are currently limited to 1 MiB.
+
+## Build on Ubuntu
+
+Normal SDL2 GUI:
+
+```sh
+./scripts/install-deps-ubuntu.sh
+./scripts/build.sh
+./build/folio
+```
+
+UltraLite private static SDL2 / CPU-rendering profile:
+
+```sh
+./scripts/install-deps-lite-ubuntu.sh
+JOBS=2 ./scripts/build-ultralite.sh
+./build-lite/folio
+```
+
+Core-only tests, without GUI or a CUI checkout:
+
+```sh
+cmake -S . -B build-core -DFOLIO_CORE_ONLY=ON -DCMAKE_BUILD_TYPE=Release
+cmake --build build-core -j2
+ctest --test-dir build-core --output-on-failure
+```
+
+Core tests with AddressSanitizer and UndefinedBehaviorSanitizer:
+
+```sh
+cmake -S . -B build-core-sanitizers \
+  -DFOLIO_CORE_ONLY=ON -DFOLIO_SANITIZERS=ON -DCMAKE_BUILD_TYPE=Debug
+cmake --build build-core-sanitizers -j2
+ctest --test-dir build-core-sanitizers --output-on-failure
+```
+
+To reuse a local CUI v1.5.0 checkout, set `FOLIO_CUI_DIR` to its absolute
+path. Set `FOLIO_OFFLINE=ON` to fail instead of downloading CUI/SDL.
+
+## Current verification
+
+On 2026-12-04, the core sanitizer build, normal GUI build, and UltraLite
+build each passed **14/14 tests** in the verification environment. That
+count excludes the optional `clangd_integration` test because `clangd` was
+not installed there; CI sets `FOLIO_REQUIRE_CLANGD=ON` for the sanitizer job.
+Both GUI profiles stayed running in Xvfb smoke tests. Interactive GUI
+behavior, ARM, packaging on a clean system, and controlled performance
+benchmarks still need verification.
+
+See:
+
+- `docs/AUDIT.md` for the P0 audit, fixes, and remaining work.
+- `docs/IMPLEMENTATION-STATUS.md` for feature status.
+- `ULTRALITE.md` for the private SDL profile and memory measurements.
+- `TEST-RESULTS.txt` for the latest recorded test run.
+
+## Feature summary
+
+Implemented or partially implemented areas include session/dirty-buffer
+recovery, Explorer file operations,
+workspace search, themes and file-icon themes, Git status/diff/log/graph and
+basic stage/commit/branch/team operations, multi-document LSP with
+diagnostics/completion/hover/definition/references/limited rename/semantic
+tokens, Markdown and saved-file diff, read-only hex/SQLite/archive/JSON/image
+previews, disk-usage reporting, tasks, an optional libvterm PTY terminal, and
+a small CommonJS extension API subset.
+
+Not complete: Tree-sitter, ACP, full docking, graphical icon packs,
+caret-anchored LSP popups, full workspace rename, editable hex, disk treemap,
+remote workspaces, updater, VS Code extension compatibility, and real-time
+collaboration.
+
+No project license file is present yet. A license must be chosen before
+public distribution.

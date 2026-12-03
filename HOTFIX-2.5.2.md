@@ -1,0 +1,5 @@
+# 2.5.2 hotfix
+View menu shortened: font, indentation, theme toggle and sidebar position remain in Settings. Activity rail is icon-only; hover visual clears on pointer exit, active workspace indicator remains. Commit patch lines are colored green/red, metadata blue, bounded to 1500 rows and existing job output limit.
+Extension UI now prefers source-local manager over stale installed manager, supports inspect, first theme application and explicit trusted command execution. Python is a package dependency. Node is optional and runs with full user privileges; this is not sandboxed. Only a small CommonJS API subset is implemented; no full VS Code compatibility, TextMate, webviews or live collaboration. Open VSX networking and GUI are not verified here. Core tests 11/11; synthetic VSIX install/list/inspect/theme/run/remove passed.
+## Reuse dependencies
+From this directory: `FOLIO_SDL_DIR="$HOME/Downloads/folio-2.5.1-workbench/.deps/SDL" FOLIO_CUI_DIR="$HOME/Downloads/folio-2.5.1-workbench/.deps/cui-lite" JOBS=$(nproc) ./scripts/build-ultralite.sh` (requires those paths to exist). Do not copy CMakeCache.txt.

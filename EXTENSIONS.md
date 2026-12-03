@@ -1,0 +1,6 @@
+# Folio 2.5 preview: extension foundation
+Optional Python 3.9+ helper; no Python or Node process at idle. Node is only invoked explicitly. This is not a full VS Code implementation. VSIX extraction does not execute extension code. Use only trusted extensions: Node commands run with your own privileges, not in a sandbox.
+
+From source: `python3 extensions/folio-ext.py list`. Installed package: `python3 /usr/share/folio/extensions/folio-ext.py list`. Other subcommands: `search QUERY`, `download publisher.name`, `install /path/file.vsix`, `remove publisher.name`, `theme publisher.name 0 /tmp/theme.json` (then import in Color Themes), `run publisher.name command.id --trust`. Only a few CommonJS APIs (command registration/dispatch, messages, default configuration) are supported. No live document API, webviews, grammar engine, icon mapping or activation event scheduling yet. Theme conversion maps basic six-digit workbench colors only; includes, JSONC and TextMate scopes are not handled. Open VSX network operations not tested here. The GUI offers installation, search and listing via task output.
+
+Team workflow: shared Git remote, fetch, fast-forward-only pull and push; no live simultaneous co-editing, shared cursors or relay. Configure remote and credentials with Git before use. Save work before pulling. No automatic merge.

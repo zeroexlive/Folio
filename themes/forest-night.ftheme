@@ -1,0 +1,18 @@
+{
+  "name": "Forest Night",
+  "type": "dark",
+  "colors": {
+    "editor.background": "#17221F",
+    "editor.foreground": "#DCE9E0",
+    "sidebar.background": "#121D19",
+    "activityBar.background": "#101A17",
+    "statusBar.background": "#101A17",
+    "panel.background": "#22332A",
+    "text.secondary": "#B3C8B8",
+    "text.muted": "#859D8D",
+    "border": "#32463A",
+    "accent": "#8AC6A0",
+    "sidebar.selection": "#314A3B",
+    "hover": "#293B30"
+  }
+}
