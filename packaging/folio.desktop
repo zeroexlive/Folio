@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Folio
+Comment=Lightweight native code editor (UltraLite)
+Exec=folio %F
+Icon=folio
+Terminal=false
+Categories=Development;TextEditor;
+MimeType=text/plain;text/x-c;text/x-python;application/json;
+StartupWMClass=folio

@@ -1,0 +1,17 @@
+# Folio 2.5.3 development checklist
+
+- [x] Core-only ASan/UBSan build and tests
+- [x] Normal SDL2/CUI GUI build, tests, and Xvfb smoke test
+- [x] UltraLite private SDL build, tests, Xvfb smoke test, and library check
+- [x] Production Explorer filesystem tests
+- [x] CI jobs for core sanitizers, normal GUI, and UltraLite
+- [ ] `clangd_integration` in the local verification environment
+- [ ] Interactive GUI testing on real hardware
+- [ ] libvterm GUI integration test
+- [x] Session/dirty-buffer recovery redesign
+- [ ] ARM build and benchmarks
+- [ ] Project license and maintainer
+- [ ] Clean-system package install/launch/remove test
+- [ ] Remaining P0 work in `docs/AUDIT.md`
+
+Not a stable release. CUI, SDL, and system dependencies are external.

@@ -1,0 +1,20 @@
+Folio 2.5.3 verification — 2026-12-04
+
+Core-only ASan/UBSan build:
+  14/14 tests passed.
+  Included explorer_filesystem, session_recovery, and result_tag.
+  Excluded clangd_integration because clangd was not installed locally.
+
+Normal SDL2/CUI GUI build:
+  14/14 tests passed.
+  Xvfb 1280x800 smoke tests stayed running, including dirty-buffer restore.
+
+UltraLite private static SDL2 build:
+  14/14 tests passed.
+  Xvfb 1280x800 smoke test with README.md stayed running.
+  RSS 19072 KiB, PSS 15054 KiB, USS 12328 KiB, anonymous 6664 KiB, swap 0.
+  No shared SDL/OpenGL/EGL/Mesa/Gallium/LLVM mappings.
+
+Not verified here:
+  clangd integration, interactive GUI behavior, ARM, clean-system packaging,
+  controlled performance benchmarks.
