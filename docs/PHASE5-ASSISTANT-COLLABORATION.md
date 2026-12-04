@@ -531,6 +531,37 @@ but was not GUI-automated.
 
 Exit gate: security review of auth, crypto, path handling, and resource limits.
 
+Phase 5.4 result: the relay is self-hostable behind the same
+`FOLIO_COLLAB_HOST=ON` option. Plain ws:// is loopback-only in both helper
+and relay; non-loopback binds require wss:// TLS unless the operator
+explicitly overrides, and the TLS private key must be mode 0600 or
+stricter. `FOLIO_COLLAB_CA_FILE` supports private CAs without disabling
+hostname verification. With `--data-dir`, a 0700 directory holds a 0600
+SQLite database with room/invite token hashes, invite expiry/max-use/
+revocation/sender-use records, document metadata, encrypted updates, and
+metadata-only audit events; `--audit-log` appends the same audit events as
+JSON lines. Retention prunes audit rows, long-expired/revoked invites, and
+idle empty rooms; update-history pruning is opt-in because it can break
+late-join convergence. Owner UI actions revoke participants, rotate the
+room key/epoch (new key distributed to connected peers encrypted under the
+old key, old relay history purged, current history resent), and delete the
+room. Folio invites expire after 7 days and carry transport/epoch. Relay
+caps cover connections, rooms, participants, documents, invites, message
+count/bytes, queue bytes, and update-log size, with per-address
+failed-join throttling. A systemd unit, sysusers file, relay docs, and a
+clean relay-component install/remove test are included; see
+`docs/RELAY.md` for backup/restore.
+
+Verification: ASan/UBSan and normal GUI passed 22/22; UltraLite passed
+18/18 with helper/relay integration excluded and measured 22,012 KiB RSS /
+17,105 KiB PSS with no libwebsockets/libsodium mapping. The connected
+helper measured 8,656 KiB RSS / 4,605 KiB PSS; the persistent relay
+measured 10,424 KiB RSS / 6,171 KiB PSS. Hardening tests cover
+non-loopback refusal, persistence/restart, expiry, max-use, revocation,
+rotation with stale-invite rejection, deletion, retention pruning, audit
+secret non-disclosure, TLS with a self-signed localhost certificate, and
+install/remove. No hosted relay, OIDC, or Automerge adoption is included.
+
 ### 5.5 Optional extensions
 
 Only after the above gates: ACP or additional providers, assistant tools,

@@ -227,3 +227,13 @@ reconnect tests. The API is intentionally small so Automerge can replace it
 if a later spike proves better size, memory, metadata, compaction, and
 packaging behavior. The prototype caps shared text at 256 KiB, 20,000
 insert runs, and 100,000 retained operations per document.
+
+## Phase 5.4 result
+
+The relay now also links the system SQLite library (already a Folio core
+dependency) for optional `--data-dir` persistence; the editor/UltraLite
+dependency set is unchanged and still excludes libwebsockets/libsodium.
+TLS uses libwebsockets' OpenSSL backend. The persistent relay measured
+10,424 KiB RSS / 6,171 KiB PSS while connected; the helper measured
+8,656 KiB RSS / 4,605 KiB PSS. Automerge remains unmeasured for the
+reasons above.

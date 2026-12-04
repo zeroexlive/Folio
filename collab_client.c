@@ -214,7 +214,8 @@ int folio_collab_client_start(FolioCollabClient *client,
                               const char *display_name,
                               const char *role,
                               const char *auth_token,
-                              const char *room_key_base64)
+                              const char *room_key_base64,
+                              long long epoch)
 {
     json_object *params;
     if (!client || client->active) return -1;
@@ -241,6 +242,9 @@ int folio_collab_client_start(FolioCollabClient *client,
                            json_object_new_string(auth_token));
     json_object_object_add(params, "roomKey",
                            json_object_new_string(room_key_base64));
+    json_object_object_add(params, "epoch",
+                           json_object_new_int64(epoch > 0 ? epoch : 1));
+    client->epoch = epoch > 0 ? epoch : 1;
     snprintf(client->room_id, sizeof client->room_id, "%s", room_id);
     snprintf(client->role, sizeof client->role, "%s", role);
     strcpy(client->state, "connecting");
@@ -300,13 +304,40 @@ int folio_collab_client_presence(FolioCollabClient *client,
 
 int folio_collab_client_register_invite(FolioCollabClient *client,
                                         const char *role,
-                                        const char *auth_token)
+                                        const char *auth_token,
+                                        long long expires_in_seconds,
+                                        long long max_uses)
 {
     json_object *params = json_object_new_object();
     json_object_object_add(params, "role", json_object_new_string(role));
     json_object_object_add(params, "authToken",
                            json_object_new_string(auth_token));
+    json_object_object_add(params, "expiresInSeconds",
+                           json_object_new_int64(expires_in_seconds));
+    json_object_object_add(params, "maxUses",
+                           json_object_new_int64(max_uses));
     return send_request(client, "collab/register-invite", params);
+}
+
+int folio_collab_client_revoke_peer(FolioCollabClient *client,
+                                    const char *sender_id)
+{
+    json_object *params = json_object_new_object();
+    json_object_object_add(params, "senderId",
+                           json_object_new_string(sender_id));
+    return send_request(client, "collab/revoke-peer", params);
+}
+
+int folio_collab_client_rotate_key(FolioCollabClient *client)
+{
+    return send_request(client, "collab/rotate-key",
+                        json_object_new_object());
+}
+
+int folio_collab_client_delete_room(FolioCollabClient *client)
+{
+    return send_request(client, "collab/delete-room",
+                        json_object_new_object());
 }
 
 int folio_collab_client_disconnect(FolioCollabClient *client)
@@ -387,6 +418,7 @@ static void handle_frame(FolioCollabClient *client, const char *json,
             const char *sender = string_member(params, "senderId");
             const char *error = string_member(params, "error");
             json_object *queued = member(params, "queued");
+            json_object *epoch = member(params, "epoch");
             if (state) snprintf(client->state, sizeof client->state,
                                 "%s", state);
             if (room) snprintf(client->room_id, sizeof client->room_id,
@@ -396,6 +428,7 @@ static void handle_frame(FolioCollabClient *client, const char *json,
             if (sender) snprintf(client->sender_id,
                                  sizeof client->sender_id, "%s", sender);
             if (queued) client->queued = json_object_get_int64(queued);
+            if (epoch) client->epoch = json_object_get_int64(epoch);
             if (error) snprintf(client->error, sizeof client->error,
                                 "%s", error);
             add_event(client, FOLIO_COLLAB_EVENT_STATUS, NULL, NULL,
@@ -466,6 +499,15 @@ static void handle_frame(FolioCollabClient *client, const char *json,
             if (doc_id && text)
                 add_event(client, FOLIO_COLLAB_EVENT_REMOTE_TEXT,
                           doc_id, NULL, text, NULL);
+        } else if (!strcmp(envelope.method, "collab/key-rotated")) {
+            const char *key = string_member(params, "roomKey");
+            json_object *epoch = member(params, "epoch");
+            if (epoch) client->epoch = json_object_get_int64(epoch);
+            add_event(client, FOLIO_COLLAB_EVENT_KEY_ROTATED,
+                      NULL, NULL, key, "Room key rotated");
+        } else if (!strcmp(envelope.method, "collab/room-deleted")) {
+            add_event(client, FOLIO_COLLAB_EVENT_ROOM_DELETED,
+                      NULL, NULL, NULL, "Room deleted by owner");
         } else if (!strcmp(envelope.method, "collab/error")) {
             const char *message = string_member(params, "message");
             snprintf(client->error, sizeof client->error, "%s",

@@ -28,7 +28,9 @@ typedef enum {
     FOLIO_COLLAB_EVENT_STATUS = 1,
     FOLIO_COLLAB_EVENT_DOCUMENT,
     FOLIO_COLLAB_EVENT_REMOTE_TEXT,
-    FOLIO_COLLAB_EVENT_ERROR
+    FOLIO_COLLAB_EVENT_ERROR,
+    FOLIO_COLLAB_EVENT_KEY_ROTATED,
+    FOLIO_COLLAB_EVENT_ROOM_DELETED
 } FolioCollabClientEventKind;
 
 typedef struct {
@@ -49,6 +51,7 @@ struct FolioCollabClient {
     char role[16];
     char sender_id[33];
     long long queued;
+    long long epoch;
     char error[256];
     FolioCollabClientPeer peers[FOLIO_COLLAB_CLIENT_MAX_PEERS];
     size_t peer_count;
@@ -68,7 +71,8 @@ int folio_collab_client_start(FolioCollabClient *client,
                               const char *display_name,
                               const char *role,
                               const char *auth_token,
-                              const char *room_key_base64);
+                              const char *room_key_base64,
+                              long long epoch);
 int folio_collab_client_share(FolioCollabClient *client,
                               const char *doc_id,
                               const char *display_path,
@@ -82,7 +86,13 @@ int folio_collab_client_presence(FolioCollabClient *client,
                                  size_t selection_end, bool typing);
 int folio_collab_client_register_invite(FolioCollabClient *client,
                                         const char *role,
-                                        const char *auth_token);
+                                        const char *auth_token,
+                                        long long expires_in_seconds,
+                                        long long max_uses);
+int folio_collab_client_revoke_peer(FolioCollabClient *client,
+                                    const char *sender_id);
+int folio_collab_client_rotate_key(FolioCollabClient *client);
+int folio_collab_client_delete_room(FolioCollabClient *client);
 int folio_collab_client_disconnect(FolioCollabClient *client);
 int folio_collab_client_reconnect(FolioCollabClient *client);
 void folio_collab_client_poll(FolioCollabClient *client);

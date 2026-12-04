@@ -16,7 +16,7 @@ option(FOLIO_ASSISTANT_HOST "Build optional read-only assistant helper" OFF)
 option(FOLIO_ASSISTANT_SECRET_SERVICE
        "Use Secret Service credential references in assistant helper" ON)
 option(FOLIO_COLLAB_HOST
-       "Build optional local collaboration helper and relay" OFF)
+       "Build optional collaboration helper and self-hostable relay" OFF)
 option(BUILD_TESTING "Build Folio tests" ON)
 
 set(FOLIO_CUI_DIR "" CACHE PATH "Local checkout of CUI v1.5.0")
@@ -146,13 +146,26 @@ if(FOLIO_COLLAB_HOST)
     PkgConfig::JSONC
     PkgConfig::LIBWEBSOCKETS
     PkgConfig::LIBSODIUM
+    PkgConfig::SQLITE
     Threads::Threads
   )
   include(GNUInstallDirs)
   install(TARGETS folio-collab-host
-          RUNTIME DESTINATION ${CMAKE_INSTALL_LIBEXECDIR}/folio)
+          RUNTIME DESTINATION ${CMAKE_INSTALL_LIBEXECDIR}/folio
+          COMPONENT relay)
   install(TARGETS folio-collab-relay
-          RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
+          RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
+          COMPONENT relay)
+  install(FILES packaging/folio-collab-relay.service
+          DESTINATION ${CMAKE_INSTALL_LIBDIR}/systemd/system
+          COMPONENT relay)
+  install(FILES packaging/folio-collab.sysusers
+          DESTINATION ${CMAKE_INSTALL_LIBDIR}/sysusers.d
+          RENAME folio-collab.conf
+          COMPONENT relay)
+  install(FILES docs/RELAY.md
+          DESTINATION ${CMAKE_INSTALL_DATADIR}/doc/folio
+          COMPONENT relay)
 endif()
 
 if(NOT FOLIO_CORE_ONLY)
@@ -258,6 +271,17 @@ if(BUILD_TESTING)
                 $<TARGET_FILE:folio-collab-host>
                 $<TARGET_FILE:folio-collab-relay>)
       set_tests_properties(collaboration_host PROPERTIES TIMEOUT 60)
+      add_test(NAME collaboration_relay_hardening
+        COMMAND ${Python3_EXECUTABLE}
+                ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_collab_relay_hardening.py
+                $<TARGET_FILE:folio-collab-host>
+                $<TARGET_FILE:folio-collab-relay>)
+      set_tests_properties(collaboration_relay_hardening
+                           PROPERTIES TIMEOUT 120)
+      add_test(NAME relay_install_remove
+        COMMAND ${CMAKE_CURRENT_SOURCE_DIR}/scripts/test-relay-install.sh
+                ${CMAKE_BINARY_DIR})
+      set_tests_properties(relay_install_remove PROPERTIES TIMEOUT 120)
     endif()
     if(FOLIO_ASSISTANT_HOST)
       add_test(NAME assistant_host

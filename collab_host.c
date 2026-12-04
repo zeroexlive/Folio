@@ -19,13 +19,13 @@
 #include <time.h>
 #include <unistd.h>
 
-/* Phase 5.3 collaboration helper.
+/* Phase 5.4 collaboration helper.
  *
  * The editor never links libwebsockets or libsodium. This optional process
- * owns the loopback WebSocket connection, room key, CRDT replicas, presence,
- * reconnect, and bounded offline queue. Relay payloads are encrypted with
- * XChaCha20-Poly1305; the relay still sees room/document/sender metadata and
- * is a trusted local prototype, not the hardened Phase 5.4 relay.
+ * owns the WebSocket connection, room key, CRDT replicas, presence,
+ * reconnect, and bounded offline queue. Plain ws:// is accepted only for
+ * loopback; remote relays require wss://. Payloads are encrypted with
+ * XChaCha20-Poly1305; the relay still sees room/document/sender metadata.
  */
 #define MAX_DOCS 10
 #define MAX_PEERS 8
@@ -63,6 +63,8 @@ static bool fatal_error;
 static bool ws_closing;
 static bool shutting_down;
 static char relay_host[256];
+static bool relay_tls;
+static long long room_epoch = 1;
 static int relay_port;
 static char relay_path[256];
 static char room_id[FOLIO_COLLAB_ID_CAP];
@@ -190,6 +192,8 @@ static void notify_status(const char *state)
     json_object_object_add(params, "role", json_object_new_string(role));
     json_object_object_add(params, "senderId",
                            json_object_new_string(sender_id));
+    json_object_object_add(params, "epoch",
+                           json_object_new_int64(room_epoch));
     json_object_object_add(params, "queued",
                            json_object_new_int64((int64_t)queued_count()));
     json_object_object_add(params, "error",
@@ -241,8 +245,9 @@ static int queue_relay_object(json_object *obj, bool allow_offline)
     return rc;
 }
 
-static char *encrypt_payload(const char *doc_id, const char *update_id,
-                             const char *plaintext)
+static char *encrypt_payload_key(const char *doc_id, const char *update_id,
+                                 const char *plaintext,
+                                 const unsigned char *key)
 {
     size_t plain_len = strlen(plaintext);
     size_t cipher_len = plain_len +
@@ -261,7 +266,7 @@ static char *encrypt_payload(const char *doc_id, const char *update_id,
             buffer + crypto_aead_xchacha20poly1305_ietf_NPUBBYTES,
             &actual, (const unsigned char *)plaintext, plain_len,
             (const unsigned char *)ad, strlen(ad), NULL, buffer,
-            room_key)) {
+            key)) {
         free(buffer);
         return NULL;
     }
@@ -270,8 +275,16 @@ static char *encrypt_payload(const char *doc_id, const char *update_id,
     return encoded;
 }
 
-static char *decrypt_payload(const char *doc_id, const char *sender,
-                             const char *update_id, const char *encoded)
+static char *encrypt_payload(const char *doc_id, const char *update_id,
+                             const char *plaintext)
+{
+    return encrypt_payload_key(doc_id, update_id, plaintext, room_key);
+}
+
+static char *decrypt_payload_key(const char *doc_id, const char *sender,
+                                 const char *update_id,
+                                 const char *encoded,
+                                 const unsigned char *key)
 {
     unsigned char *buffer = NULL;
     size_t total = 0, plain_cap;
@@ -294,7 +307,7 @@ static char *decrypt_payload(const char *doc_id, const char *sender,
             plain, &plain_len, NULL,
             buffer + crypto_aead_xchacha20poly1305_ietf_NPUBBYTES,
             total - crypto_aead_xchacha20poly1305_ietf_NPUBBYTES,
-            (const unsigned char *)ad, strlen(ad), buffer, room_key)) {
+            (const unsigned char *)ad, strlen(ad), buffer, key)) {
         free(buffer);
         free(plain);
         return NULL;
@@ -302,6 +315,12 @@ static char *decrypt_payload(const char *doc_id, const char *sender,
     plain[plain_len] = 0;
     free(buffer);
     return (char *)plain;
+}
+
+static char *decrypt_payload(const char *doc_id, const char *sender,
+                             const char *update_id, const char *encoded)
+{
+    return decrypt_payload_key(doc_id, sender, update_id, encoded, room_key);
 }
 
 static HostDoc *find_doc(const char *doc_id, bool create)
@@ -437,7 +456,8 @@ static int queue_update_batch(HostDoc *doc, const FolioCollabBatch *batch)
                                json_object_new_string(room_id));
         json_object_object_add(msg, "docId",
                                json_object_new_string(doc->doc_id));
-        json_object_object_add(msg, "epoch", json_object_new_int(1));
+        json_object_object_add(msg, "epoch",
+                               json_object_new_int64(room_epoch));
         json_object_object_add(msg, "senderId",
                                json_object_new_string(sender_id));
         json_object_object_add(msg, "sequence",
@@ -500,6 +520,35 @@ static void queue_sync_requests(void)
     }
 }
 
+
+static void notify_key_rotated(void)
+{
+    json_object *params = json_object_new_object();
+    char *encoded = folio_collab_base64_encode(room_key, sizeof room_key);
+    json_object_object_add(params, "epoch",
+                           json_object_new_int64(room_epoch));
+    json_object_object_add(params, "roomKey",
+                           json_object_new_string(encoded ? encoded : ""));
+    free(encoded);
+    ipc_notify("collab/key-rotated", params);
+    notify_status(joined ? "connected" : "reconnecting");
+}
+
+static int resend_all_docs(void)
+{
+    size_t i;
+    for (i = 0; i < doc_count; i++) {
+        FolioCollabBatch batch;
+        int rc;
+        folio_collab_batch_init(&batch);
+        rc = folio_collab_doc_ops_after(docs[i].crdt, NULL, 0, &batch);
+        if (!rc && batch.count) rc = queue_update_batch(&docs[i], &batch);
+        folio_collab_batch_free(&batch);
+        if (rc) return rc;
+    }
+    return 0;
+}
+
 static void close_ws(void)
 {
     if (!ws_wsi) return;
@@ -519,8 +568,18 @@ static void handle_relay_message(const char *raw)
         return;
     }
     if (!strcmp(type, "joined")) {
-        json_object *array;
+        json_object *array, *epoch_value;
         size_t i, count;
+        if (json_object_object_get_ex(msg, "epoch", &epoch_value) &&
+            json_object_get_int64(epoch_value) != room_epoch) {
+            fatal_error = true;
+            notify_error("forbidden",
+                "room key was rotated; request a new invite code");
+            notify_status("error");
+            close_ws();
+            json_object_put(msg);
+            return;
+        }
         joined = true;
         status_error[0] = 0;
         peer_count = 0;
@@ -587,6 +646,12 @@ static void handle_relay_message(const char *raw)
         }
     } else if (!strcmp(type, "update")) {
         const char *doc_id, *sender, *update_id, *payload;
+        json_object *epoch_value;
+        if (json_object_object_get_ex(msg, "epoch", &epoch_value) &&
+            json_object_get_int64(epoch_value) != room_epoch) {
+            json_object_put(msg);
+            return;
+        }
         HostDoc *doc;
         char *plaintext;
         if (get_string(msg, "docId", &doc_id) &&
@@ -691,12 +756,69 @@ static void handle_relay_message(const char *raw)
                                json_object_new_string(invite_role));
         ipc_notify("collab/invite-registered", params);
         notify_status("connected");
+    } else if (!strcmp(type, "key-rotation")) {
+        const char *sender, *update_id, *payload;
+        json_object *epoch_value;
+        char *plaintext;
+        if (get_string(msg, "senderId", &sender) &&
+            get_string(msg, "updateId", &update_id) &&
+            get_string(msg, "payload", &payload) &&
+            json_object_object_get_ex(msg, "epoch", &epoch_value) &&
+            json_object_get_int64(epoch_value) == room_epoch + 1 &&
+            (plaintext = decrypt_payload("key-rotation", sender,
+                                         update_id, payload))) {
+            json_object *rotation = json_tokener_parse(plaintext);
+            const char *encoded;
+            unsigned char *decoded = NULL;
+            size_t decoded_len = 0;
+            if (rotation && get_string(rotation, "roomKey", &encoded) &&
+                !folio_collab_base64_decode(encoded, &decoded,
+                                            &decoded_len) &&
+                decoded_len == sizeof room_key) {
+                memcpy(room_key, decoded, sizeof room_key);
+                room_epoch++;
+                notify_key_rotated();
+            } else {
+                notify_error("invalid", "invalid room key rotation");
+            }
+            free(decoded);
+            json_object_put(rotation);
+            free(plaintext);
+        } else {
+            notify_error("invalid", "could not decrypt room key rotation");
+        }
+    } else if (!strcmp(type, "epoch-rotated") ||
+               !strcmp(type, "peer-revoked") ||
+               !strcmp(type, "invite-revoked")) {
+        notify_status("connected");
+    } else if (!strcmp(type, "room-deleted")) {
+        json_object *params = json_object_new_object();
+        fatal_error = true;
+        joined = false;
+        ipc_notify("collab/room-deleted", params);
+        notify_error("not_joined", "room was deleted by the owner");
+        notify_status("error");
+        close_ws();
     } else if (!strcmp(type, "error")) {
         const char *code, *message;
         if (!get_string(msg, "code", &code)) code = "invalid";
         if (!get_string(msg, "message", &message))
             message = "collaboration relay error";
         notify_error(code, message);
+        {
+            json_object *fatal_value;
+            bool fatal = json_object_object_get_ex(msg, "fatal",
+                                                   &fatal_value) &&
+                         json_object_get_boolean(fatal_value);
+            if (fatal) {
+                fatal_error = true;
+                joined = false;
+                notify_status("error");
+                close_ws();
+                json_object_put(msg);
+                return;
+            }
+        }
         if (!joined && (!strcmp(code, "forbidden") ||
                         !strcmp(code, "not_joined"))) {
             fatal_error = true;
@@ -827,6 +949,7 @@ static int connect_relay(void)
         creation.gid = -1;
         creation.uid = -1;
         creation.options = LWS_SERVER_OPTION_DO_SSL_GLOBAL_INIT;
+        creation.client_ssl_ca_filepath = getenv("FOLIO_COLLAB_CA_FILE");
         lws_set_log_level(LLL_ERR | LLL_WARN, NULL);
         ws_context = lws_create_context(&creation);
         if (!ws_context) return -1;
@@ -838,6 +961,7 @@ static int connect_relay(void)
     info.path = relay_path;
     info.host = relay_host;
     info.origin = relay_host;
+    if (relay_tls) info.ssl_connection = LCCSCF_USE_SSL;
     info.protocol = "folio-collab";
     info.local_protocol_name = "folio-collab";
     ws_wsi = lws_client_connect_via_info(&info);
@@ -856,29 +980,66 @@ static bool loopback_host(const char *host)
            !strncmp(host, "127.", 4);
 }
 
+static bool relay_host_valid(const char *host)
+{
+    size_t i, len = strlen(host);
+    if (!len || len >= 256) return false;
+    for (i = 0; i < len; i++) {
+        unsigned char c = (unsigned char)host[i];
+        if (!(c >= 'a' && c <= 'z') && !(c >= 'A' && c <= 'Z') &&
+            !(c >= '0' && c <= '9') && c != '-' && c != '.' && c != ':' &&
+            c != '_')
+            return false;
+    }
+    return true;
+}
+
 static int parse_relay_url(const char *url)
 {
-    const char *host_start, *colon, *slash;
-    size_t host_len;
+    const char *host_start, *colon, *slash, *host_end;
+    size_t host_len, port_len;
     char port_text[16];
-    size_t port_len;
-    if (strncmp(url, "ws://", 5)) return -1;
-    host_start = url + 5;
+    if (!strncmp(url, "wss://", 6)) {
+        relay_tls = true;
+        host_start = url + 6;
+    } else if (!strncmp(url, "ws://", 5)) {
+        relay_tls = false;
+        host_start = url + 5;
+    } else return -1;
     slash = strchr(host_start, '/');
-    colon = strchr(host_start, ':');
-    if (!colon || (slash && colon > slash)) return -1;
-    host_len = (size_t)(colon - host_start);
+    if (host_start[0] == '[') {
+        const char *close = strchr(host_start, ']');
+        if (!close || close[1] != ':') return -1;
+        host_len = (size_t)(close - host_start - 1);
+        colon = close + 1;
+        host_end = close;
+    } else {
+        colon = strchr(host_start, ':');
+        if (!colon || (slash && colon > slash)) return -1;
+        host_len = (size_t)(colon - host_start);
+        host_end = colon;
+    }
+    (void)host_end;
     if (!host_len || host_len >= sizeof relay_host) return -1;
-    memcpy(relay_host, host_start, host_len);
+    memcpy(relay_host, host_start[0] == '[' ? host_start + 1 : host_start,
+           host_len);
     relay_host[host_len] = 0;
-    if (!loopback_host(relay_host)) return -1;
+    if (!relay_host_valid(relay_host)) return -1;
+    if (!relay_tls && !loopback_host(relay_host)) return -1;
     port_len = slash ? (size_t)(slash - colon - 1) : strlen(colon + 1);
     if (!port_len || port_len >= sizeof port_text) return -1;
     memcpy(port_text, colon + 1, port_len);
     port_text[port_len] = 0;
+    {
+        size_t i;
+        for (i = 0; i < port_len; i++) {
+            if (port_text[i] < '0' || port_text[i] > '9') return -1;
+        }
+    }
     relay_port = atoi(port_text);
     if (relay_port < 1 || relay_port > 65535) return -1;
     snprintf(relay_path, sizeof relay_path, "%s", slash ? slash : "/");
+    if (strchr(relay_path, ' ') || strchr(relay_path, '#')) return -1;
     return 0;
 }
 
@@ -944,7 +1105,9 @@ static void handle_ipc(const char *raw)
         json_object *caps = json_object_new_object();
         json_object_object_add(caps, "collaboration",
                                json_object_new_boolean(1));
-        json_object_object_add(caps, "localPrototype",
+        json_object_object_add(caps, "hardenedRelay",
+                               json_object_new_boolean(1));
+        json_object_object_add(caps, "tlsRelay",
                                json_object_new_boolean(1));
         json_object_object_add(caps, "encryptedPayloads",
                                json_object_new_boolean(1));
@@ -977,6 +1140,14 @@ static void handle_ipc(const char *raw)
             free(decoded);
             ipc_error(id, "invalid collaboration configuration");
         } else {
+            {
+                json_object *epoch_value;
+                room_epoch = 1;
+                if (json_object_object_get_ex(params, "epoch",
+                                              &epoch_value))
+                    room_epoch = json_object_get_int64(epoch_value);
+                if (room_epoch < 1) room_epoch = 1;
+            }
             strcpy(room_id, room);
             snprintf(display_name, sizeof display_name, "%s", name);
             strcpy(role, requested_role);
@@ -1097,6 +1268,8 @@ static void handle_ipc(const char *raw)
                                        json_object_new_string(room_id));
                 json_object_object_add(msg_out, "docId",
                                        json_object_new_string(doc_id));
+                json_object_object_add(msg_out, "epoch",
+                    json_object_new_int64(room_epoch));
                 json_object_object_add(msg_out, "senderId",
                                        json_object_new_string(sender_id));
                 json_object_object_add(msg_out, "payload",
@@ -1108,13 +1281,21 @@ static void handle_ipc(const char *raw)
         }
     } else if (!strcmp(envelope.method, "collab/register-invite")) {
         const char *invite_role, *token;
-        json_object *msg_out;
+        json_object *msg_out, *value;
+        long long expires_in = 0, max_uses = 0;
+        if (params && json_object_object_get_ex(params,
+                "expiresInSeconds", &value))
+            expires_in = json_object_get_int64(value);
+        if (params && json_object_object_get_ex(params, "maxUses", &value))
+            max_uses = json_object_get_int64(value);
         if (strcmp(role, "owner") || !params ||
             !get_string(params, "role", &invite_role) ||
             (strcmp(invite_role, "editor") &&
              strcmp(invite_role, "viewer")) ||
             !get_string(params, "authToken", &token) ||
-            strlen(token) < 16 || strlen(token) > 128) {
+            strlen(token) < 16 || strlen(token) > 128 ||
+            expires_in < 0 || expires_in > 365LL * 86400 ||
+            max_uses < 0 || max_uses > 8) {
             ipc_error(id, "invalid invite registration");
         } else {
             msg_out = json_object_new_object();
@@ -1124,10 +1305,109 @@ static void handle_ipc(const char *raw)
                                    json_object_new_string(invite_role));
             json_object_object_add(msg_out, "authToken",
                                    json_object_new_string(token));
+            json_object_object_add(msg_out, "expiresInSeconds",
+                                   json_object_new_int64(expires_in));
+            json_object_object_add(msg_out, "maxUses",
+                                   json_object_new_int64(max_uses));
             if (queue_relay_object(msg_out, true))
                 ipc_error(id, "collaboration offline queue is full");
             else
                 ipc_result(id, json_object_new_object());
+        }
+    } else if (!strcmp(envelope.method, "collab/revoke-invite")) {
+        const char *token;
+        json_object *msg_out;
+        if (strcmp(role, "owner") || !params ||
+            !get_string(params, "authToken", &token) ||
+            strlen(token) < 16 || strlen(token) > 128) {
+            ipc_error(id, "invalid invite revocation");
+        } else {
+            msg_out = json_object_new_object();
+            json_object_object_add(msg_out, "type",
+                json_object_new_string("revoke-invite"));
+            json_object_object_add(msg_out, "authToken",
+                                   json_object_new_string(token));
+            if (queue_relay_object(msg_out, false))
+                ipc_error(id, "revocation requires a connected relay");
+            else ipc_result(id, json_object_new_object());
+        }
+    } else if (!strcmp(envelope.method, "collab/revoke-peer")) {
+        const char *sender;
+        json_object *msg_out;
+        if (strcmp(role, "owner") || !params ||
+            !get_string(params, "senderId", &sender) ||
+            strlen(sender) != 32 || !folio_collab_actor_valid(sender)) {
+            ipc_error(id, "invalid peer revocation");
+        } else {
+            msg_out = json_object_new_object();
+            json_object_object_add(msg_out, "type",
+                json_object_new_string("revoke-peer"));
+            json_object_object_add(msg_out, "senderId",
+                                   json_object_new_string(sender));
+            if (queue_relay_object(msg_out, false))
+                ipc_error(id, "revocation requires a connected relay");
+            else ipc_result(id, json_object_new_object());
+        }
+    } else if (!strcmp(envelope.method, "collab/rotate-key")) {
+        unsigned char new_key[sizeof room_key];
+        char *encoded, *plaintext, *payload, update_id[33];
+        json_object *rotation, *msg_out;
+        if (strcmp(role, "owner") || !joined) {
+            ipc_error(id, "key rotation requires the connected owner");
+        } else {
+            randombytes_buf(new_key, sizeof new_key);
+            encoded = folio_collab_base64_encode(new_key, sizeof new_key);
+            rotation = json_object_new_object();
+            json_object_object_add(rotation, "roomKey",
+                json_object_new_string(encoded ? encoded : ""));
+            plaintext = strdup(json_object_to_json_string_ext(
+                rotation, JSON_C_TO_STRING_PLAIN));
+            json_object_put(rotation);
+            free(encoded);
+            random_hex(update_id, sizeof update_id, 16);
+            payload = plaintext ? encrypt_payload("key-rotation", update_id,
+                                                  plaintext) : NULL;
+            free(plaintext);
+            if (!payload) {
+                sodium_memzero(new_key, sizeof new_key);
+                ipc_error(id, "could not encrypt room key rotation");
+            } else {
+                msg_out = json_object_new_object();
+                json_object_object_add(msg_out, "type",
+                    json_object_new_string("rotate-epoch"));
+                json_object_object_add(msg_out, "epoch",
+                    json_object_new_int64(room_epoch + 1));
+                json_object_object_add(msg_out, "updateId",
+                    json_object_new_string(update_id));
+                json_object_object_add(msg_out, "payload",
+                    json_object_new_string(payload));
+                free(payload);
+                if (queue_relay_object(msg_out, false)) {
+                    sodium_memzero(new_key, sizeof new_key);
+                    ipc_error(id, "collaboration offline queue is full");
+                } else {
+                    memcpy(room_key, new_key, sizeof room_key);
+                    sodium_memzero(new_key, sizeof new_key);
+                    room_epoch++;
+                    if (resend_all_docs())
+                        notify_error("rate_limited",
+                            "key rotated but document resend queue is full");
+                    ipc_result(id, json_object_new_object());
+                    notify_key_rotated();
+                }
+            }
+        }
+    } else if (!strcmp(envelope.method, "collab/delete-room")) {
+        json_object *msg_out;
+        if (strcmp(role, "owner") || !joined) {
+            ipc_error(id, "room deletion requires the connected owner");
+        } else {
+            msg_out = json_object_new_object();
+            json_object_object_add(msg_out, "type",
+                json_object_new_string("delete-room"));
+            if (queue_relay_object(msg_out, false))
+                ipc_error(id, "room deletion requires a connected relay");
+            else ipc_result(id, json_object_new_object());
         }
     } else if (!strcmp(envelope.method, "collab/disconnect")) {
         manual_disconnect = true;

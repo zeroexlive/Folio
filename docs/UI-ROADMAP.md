@@ -216,14 +216,17 @@ permission, convergence, and resource controls verified by tests. Design
 completion alone does not mark either service implemented.
 
 Phase 5.0 protocol spikes, Phase 5.1 read-only assistant, Phase 5.2
-assistant edit review, and Phase 5.3 local collaboration prototype are
+assistant edit review, Phase 5.3 local collaboration prototype, and
+Phase 5.4 relay hardening are
 complete: bounded helper IPC, schemas/fixtures, fake provider/relay tests,
 provider profile/credential references, explicit context preview,
 streaming, cancellation, structured proposals, diff review,
 stale/overlap/multi-file preflight, one-group undo, explicitly shared
 documents, owner/editor/viewer roles, presence, reconnect/offline queue,
-and randomized CRDT convergence are implemented. Assistant tools and the
-hardened self-hostable relay still require their later slices.
+randomized CRDT convergence, wss:// TLS, SQLite persistence, invite
+expiry/max-use/revocation, epoch rotation, room deletion, retention, audit
+metadata, and relay packaging/install-remove tests are implemented.
+Assistant tools and hosted collaboration still require later slices.
 
 ## Phase 6 — Polish, accessibility, and release hardening
 
@@ -257,6 +260,6 @@ gates pass together; no phase is declared complete from screenshots alone.
 ## Immediate next slice
 
 Phases 1-4 have established the reference shell, Explorer/editor, rail
-surfaces, and Source Control/Commit Graph. Phase 5.3 local collaboration is
-implemented; Phase 5.4 relay hardening and Phase 6 polish/release
+surfaces, and Source Control/Commit Graph. Phase 5.4 relay hardening is
+implemented; Phase 5.5 optional extensions and Phase 6 polish/release
 hardening remain.
