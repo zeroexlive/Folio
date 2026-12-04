@@ -117,11 +117,10 @@ snapshot, not a stable release. Folio is licensed under Apache-2.0
 ## Remaining P0 work
 
 1. **Packaging and release engineering.**
-   Choose the maintainer/contact path, fail packaging when third-party
-   notices are missing, account for X11 libraries dynamically loaded by
-   static SDL, prevent packaging stale binaries, and test install/launch/
-   remove on a clean system. ARM builds and real-hardware GUI testing remain
-   unverified.
+   Account for X11 libraries dynamically loaded by
+   static SDL in package metadata. (Notices/stale-binary checks and
+   .deb install/launch/remove were verified 2026-12-04.) ARM cross-builds pass under qemu-user
+   (`docs/ARM.md`); real-hardware GUI testing remains unverified.
 
 2. **Architecture.**
    `main.c` still mixes workbench UI, application state, and actions. Continue
@@ -134,5 +133,6 @@ snapshot, not a stable release. Folio is licensed under Apache-2.0
 - Explorer rename/delete require affected tabs to be closed.
 - Directory deletion is empty-directory only.
 - Extension support is a small CommonJS API subset, not VS Code compatibility.
-- Team workflow is Git-remote based; there is no live co-editing.
+- Live co-editing is invite-based collaboration over a self-hosted relay;
+  there is no hosted service or shared file-tree sync.
 - UltraLite is X11/XWayland only and uses software rendering.

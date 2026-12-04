@@ -433,8 +433,19 @@ static int queue_update_batch(HostDoc *doc, const FolioCollabBatch *batch)
         FolioCollabBatch chunk;
         char *plaintext, *payload, update_id[33];
         json_object *msg;
-        size_t i, n = batch->count - offset;
-        if (n > 512) n = 512;
+        size_t i, n = 0, estimated = 0;
+        /* Bound chunks by encoded size as well as operation count: a
+         * chunk of large insert runs must stay well under the relay's
+         * encrypted-payload cap (700,000 bytes) after base64. Estimate
+         * each op at its base64 text size plus JSON overhead; always
+         * include at least one operation. */
+        while (offset + n < batch->count && n < 512) {
+            const FolioCollabOp *op = &batch->ops[offset + n];
+            size_t op_bytes = 256 + (op->text_len * 4) / 3 + 4;
+            if (n && estimated + op_bytes > 256 * 1024) break;
+            estimated += op_bytes;
+            n++;
+        }
         folio_collab_batch_init(&chunk);
         for (i = 0; i < n; i++) {
             if (folio_collab_batch_append(&chunk,

@@ -282,6 +282,24 @@ static int collab_pending_join_doc;
 static unsigned long long collab_last_presence_ms;
 static char collab_status[256];
 
+/* Participant initials from the first UTF-8 code point of the first two
+ * words (or the first two code points), never splitting a sequence. */
+static void collab_initials(const char *name,char out[16]){
+    size_t used=0;int taken=0;bool word_start=true;
+    for(size_t i=0;name&&name[i]&&taken<2;){
+        unsigned char c=(unsigned char)name[i];
+        size_t len=c<0x80?1:c<0xe0?2:c<0xf0?3:4;
+        if(c==' '||c=='\t'){word_start=true;i++;continue;}
+        if(taken==0||word_start){
+            if(used+len>=16)break;
+            memcpy(out+used,name+i,len);used+=len;taken++;
+            word_start=false;
+        }
+        i+=len;
+    }
+    if(!taken){memcpy(out,"?",2);return;}
+    out[used]=0;
+}
 static bool collab_random_bytes(unsigned char *out, size_t len){
     int fd=open("/dev/urandom",O_RDONLY);size_t done=0;
     if(fd<0)return false;
@@ -513,7 +531,7 @@ static void collab_panel(cui_ctx*ui){
             cui_text(ui,"Participants",.font=CUI_FONT_MEDIUM);
             for(size_t i=0;i<collab_client.peer_count;i++){
                 FolioCollabClientPeer*p=&collab_client.peers[i];
-                cui_textf(ui,"%c%c  %s  (%s)%s",p->display_name[0]?p->display_name[0]:'?',p->display_name[1]?p->display_name[1]:' ',p->display_name,p->role,p->doc_id[0]?"  cursor ":"");
+                char initials[16];collab_initials(p->display_name,initials);cui_textf(ui,"%s  %s  (%s)%s",initials,p->display_name,p->role,p->doc_id[0]?"  cursor ":"");
                 if(p->doc_id[0])cui_secondary(ui,p->typing?"typing":"present");
                 if(!strcmp(collab_client.role,"owner")&&strcmp(p->role,"owner")&&strcmp(p->sender_id,collab_client.sender_id)){
                     cui_push_id_int(ui,(int)i+1000);

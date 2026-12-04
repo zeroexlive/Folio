@@ -76,10 +76,10 @@ behavior from GUI integration that has only been smoke-tested.
 ## Known limits and remaining P0 work
 
 - 1 MiB document limit.
-- Packaging needs a maintainer/contact path, complete notices, explicit
-  dlopened X11 runtime dependencies, stale-binary protection, and clean-system
-  install testing.
-- Real ARM hardware, glibc ARM distribution builds, real-hardware GUI
+- Packaging: .deb build/install/launch/remove verified on Ubuntu 24.04
+  (2026-12-04); explicit dlopened X11 runtime dependencies in the package
+  metadata remain to be audited.
+- Real ARM hardware, real-hardware GUI
   interaction, and controlled benchmarks remain unverified.
 
 ## Not complete
