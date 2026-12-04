@@ -47,14 +47,26 @@ ctest --test-dir build-core-sanitizers --output-on-failure
 To reuse a local CUI v1.5.0 checkout, set `FOLIO_CUI_DIR` to its absolute
 path. Set `FOLIO_OFFLINE=ON` to fail instead of downloading CUI/SDL.
 
+Coverage-guided parser fuzzing (Clang/libFuzzer) and the required-clangd
+integration test are documented in `docs/FUZZING.md`:
+
+```sh
+cmake -S . -B build-fuzz -DCMAKE_C_COMPILER=clang \
+  -DFOLIO_CORE_ONLY=ON -DFOLIO_FUZZERS=ON -DFOLIO_REQUIRE_CLANGD=ON
+cmake --build build-fuzz -j2
+ctest --test-dir build-fuzz -R clangd_integration --output-on-failure
+./scripts/run-fuzzers.sh build-fuzz 15
+```
+
 ## Current verification
 
 On 2026-12-04, the core sanitizer and normal GUI builds each passed
-**18/18 tests**, and the UltraLite build passed **17/17 tests** (the
-assistant-helper integration test is excluded when the helper is not built)
-in the verification environment. That
-count excludes the optional `clangd_integration` test because `clangd` was
-not installed there; CI sets `FOLIO_REQUIRE_CLANGD=ON` for the sanitizer job.
+**26/26 tests** and the UltraLite build passed **22/22 tests**, including
+real `clangd` 20.1.2 integration (helper integration tests are excluded
+in UltraLite, where the helpers are not built). The five coverage-guided
+libFuzzer parser targets each ran 15 seconds under ASan/UBSan with no
+crashes; see `docs/FUZZING.md`. UltraLite measured 21,932 KiB RSS /
+16,899 KiB PSS in the Xvfb benchmark.
 Both GUI profiles stayed running in Xvfb smoke tests. Interactive GUI
 behavior, ARM, packaging on a clean system, and controlled performance
 benchmarks still need verification.
@@ -62,6 +74,7 @@ benchmarks still need verification.
 See:
 
 - `docs/AUDIT.md` for the P0 audit, fixes, and remaining work.
+- `docs/FUZZING.md` for coverage-guided fuzzing and clangd integration.
 - `docs/IMPLEMENTATION-STATUS.md` for feature status.
 - `ULTRALITE.md` for the private SDL profile and memory measurements.
 - `TEST-RESULTS.txt` for the latest recorded test run.

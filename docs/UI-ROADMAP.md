@@ -258,8 +258,11 @@ on raised surfaces); benchmark harness emits `report.json`. Verified:
 ASan/UBSan and GUI 25/25, UltraLite 21/21, UltraLite 22,148 KiB RSS /
 17,331 KiB PSS. Still open: project license/maintainer, ARM and real-hardware
 GUI testing, screenshot artifacts (ImageMagick unavailable in the VM),
-coverage-guided fuzzing, clangd integration locally, and a .deb build on a
-host with dpkg-registered dependencies.
+and a .deb build on a host with dpkg-registered dependencies.
+Coverage-guided fuzzing and clangd integration were completed after
+this slice (see `docs/FUZZING.md`): five libFuzzer parser targets run
+15 seconds each under ASan/UBSan, and real clangd 20.1.2 integration
+passes; both exposed and fixed parser/LSP defects.
 
 ## Implementation order inside each phase
 

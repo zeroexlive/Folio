@@ -1,0 +1,1 @@
+{"version":1,"docId":"doc-main","ops":[{"kind":"delete","actor":"0123456789abcdef","counter":2,"targetActor":"0123456789abcdef","targetCounter":1,"targetOffset":0,"targetLen":2}]}
