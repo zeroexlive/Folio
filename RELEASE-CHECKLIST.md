@@ -1,4 +1,4 @@
-# Folio 2.5.3 development checklist
+# Folio 2.5.4 development checklist
 
 - [x] Core-only ASan/UBSan build and tests
 - [x] Normal SDL2/CUI GUI build, tests, and Xvfb smoke test
@@ -11,7 +11,10 @@
 - [x] Session/dirty-buffer recovery redesign
 - [ ] ARM build and benchmarks
 - [ ] Project license and maintainer
-- [ ] Clean-system package install/launch/remove test
+- [x] DESTDIR install/upgrade/remove test with installed-binary Xvfb launch
+- [ ] Clean-system .deb install/launch/remove test (needs dpkg-registered deps)
+- [x] Third-party notices inventory; packaging refuses stale binaries/missing SDL/CUI licenses
+- [x] Parser fuzz-smoke and theme contrast tests
 - [ ] Remaining P0 work in `docs/AUDIT.md`
 
 Not a stable release. CUI, SDL, and system dependencies are external.

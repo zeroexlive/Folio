@@ -247,6 +247,20 @@ Purpose: make the reference UI dependable on real machines.
 Exit gate: visual, performance, accessibility, packaging, and regression
 gates pass together; no phase is declared complete from screenshots alone.
 
+Phase 6 hardening slice (2026-12-04): development version bumped to 2.5.4;
+`THIRD-PARTY-NOTICES.md` inventory added and installed; Debian packaging
+refuses stale binaries and missing SDL/CUI license texts; clean
+install/upgrade/remove DESTDIR test with installed-binary Xvfb launch;
+deterministic parser fuzz-smoke test (helper envelope, collaboration
+batch/presence/base64, assistant proposal/SSE) under ASan/UBSan; WCAG AA
+contrast test for built-in themes (muted colors lightened where they failed
+on raised surfaces); benchmark harness emits `report.json`. Verified:
+ASan/UBSan and GUI 25/25, UltraLite 21/21, UltraLite 22,148 KiB RSS /
+17,331 KiB PSS. Still open: project license/maintainer, ARM and real-hardware
+GUI testing, screenshot artifacts (ImageMagick unavailable in the VM),
+coverage-guided fuzzing, clangd integration locally, and a .deb build on a
+host with dpkg-registered dependencies.
+
 ## Implementation order inside each phase
 
 1. Model/state extraction with tests.
@@ -261,5 +275,5 @@ gates pass together; no phase is declared complete from screenshots alone.
 
 Phases 1-4 have established the reference shell, Explorer/editor, rail
 surfaces, and Source Control/Commit Graph. Phase 5.4 relay hardening is
-implemented; Phase 5.5 optional-extensions review is complete and Phase 6
-polish/release hardening remains.
+implemented; Phase 5.5 review is complete and the Phase 6 hardening slice
+above is implemented, with license/ARM/real-hardware gates still open.
