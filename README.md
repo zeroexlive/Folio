@@ -3,7 +3,8 @@
 Folio is a native C99/CMake code editor using CUI v1.5.0 and SDL2, with
 json-c, SQLite, libarchive, POSIX threads, optional libvterm, and external
 Git/LSP tools. It targets modern and low-end Linux machines, including ARM,
-but ARM builds are not yet verified.
+ARM64/ARMv7 cross-builds are verified under qemu-user
+(see `docs/ARM.md`); real ARM hardware is not yet tested.
 
 This is an incremental development snapshot, not a stable release. The
 classic CUI editor is the default; the advanced editor is experimental.
@@ -67,14 +68,17 @@ in UltraLite, where the helpers are not built). The three coverage-guided
 libFuzzer parser targets each ran 15 seconds under ASan/UBSan with no
 crashes; see `docs/FUZZING.md`. UltraLite measured 21,912 KiB RSS /
 14,764 KiB PSS in the Xvfb benchmark.
-Both GUI profiles stayed running in Xvfb smoke tests. Interactive GUI
-behavior, ARM, packaging on a clean system, and controlled performance
-benchmarks still need verification.
+Both GUI profiles stayed running in Xvfb smoke tests. aarch64 and armv7
+cross-builds (zig cc, Alpine musl sysroots) each passed 21/21 tests under
+qemu-user and the GUI stayed up under Xvfb; see `docs/ARM.md`. Interactive
+GUI behavior, real ARM hardware, packaging on a clean system, and
+controlled performance benchmarks still need verification.
 
 See:
 
 - `docs/AUDIT.md` for the P0 audit, fixes, and remaining work.
 - `docs/FUZZING.md` for coverage-guided fuzzing and clangd integration.
+- `docs/ARM.md` for ARM cross-builds and qemu test setup.
 - `docs/IMPLEMENTATION-STATUS.md` for feature status.
 - `ULTRALITE.md` for the private SDL profile and memory measurements.
 - `TEST-RESULTS.txt` for the latest recorded test run.

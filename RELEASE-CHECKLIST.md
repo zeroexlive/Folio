@@ -9,7 +9,8 @@
 - [ ] Interactive GUI testing on real hardware
 - [ ] libvterm GUI integration test
 - [x] Session/dirty-buffer recovery redesign
-- [ ] ARM build and benchmarks
+- [x] ARM64/ARMv7 cross-build + qemu tests (see `docs/ARM.md`)
+- [ ] ARM benchmarks and real-hardware testing
 - [x] Project license (Apache-2.0)
 - [ ] Maintainer/contact path
 - [x] DESTDIR install/upgrade/remove test with installed-binary Xvfb launch

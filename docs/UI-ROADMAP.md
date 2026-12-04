@@ -249,7 +249,7 @@ batch/presence/base64) under ASan/UBSan; WCAG AA
 contrast test for built-in themes (muted colors lightened where they failed
 on raised surfaces); benchmark harness emits `report.json`. Verified:
 ASan/UBSan and GUI 25/25, UltraLite 21/21, UltraLite 22,148 KiB RSS /
-17,331 KiB PSS. Still open: maintainer/contact path, ARM and real-hardware
+17,331 KiB PSS. Still open: maintainer/contact path, real ARM hardware and real-hardware
 GUI testing, screenshot artifacts (ImageMagick unavailable in the VM),
 and a .deb build on a host with dpkg-registered dependencies.
 Coverage-guided fuzzing and clangd integration were completed after
@@ -272,4 +272,4 @@ passes; both exposed and fixed parser/LSP defects.
 Phases 1-4 have established the reference shell, Explorer/editor, rail
 surfaces, and Source Control/Commit Graph. Phase 5.4 relay hardening is
 implemented; Phase 5.5 review is complete and the Phase 6 hardening slice
-above is implemented, with license/ARM/real-hardware gates still open.
+above is implemented, with maintainer/real-hardware gates still open.
