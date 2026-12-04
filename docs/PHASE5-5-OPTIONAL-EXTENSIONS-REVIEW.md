@@ -123,7 +123,8 @@ Full shared file-tree synchronization is a **no-go**. Create/rename/delete,
 binary files, permissions, symlinks, generated files, secrets, and Git state
 turn collaboration into a distributed filesystem with data-loss modes Folio
 does not currently model. The relay/helper support up to ten documents, but
-the UI maps only one; that gap should close before tree operations.
+the UI originally mapped only one; multi-document mapping has since
+closed that gap, but tree operations remain a no-go.
 
 Safer sequence:
 

@@ -90,7 +90,9 @@ profile do not link libcurl or libsecret. No assistant tools are
 implemented.
 
 Phases 5.3-5.4 add collaboration: optional `folio-collab-host` and
-self-hostable `folio-collab-relay`, explicitly shared text documents,
+self-hostable `folio-collab-relay`, explicitly shared text documents with
+multi-document mapping (further shared documents map to new tabs only on
+request; unmapping is local only),
 owner/editor/viewer invite codes with expiry, encrypted document and
 presence payloads, presence initials/cursor state, reconnect with a bounded
 offline queue, participant revocation, room-key epoch rotation, room

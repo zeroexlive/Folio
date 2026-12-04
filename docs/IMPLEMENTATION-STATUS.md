@@ -59,7 +59,10 @@ behavior from GUI integration that has only been smoke-tested.
   secret non-disclosure. Helper benchmark during a hanging request:
   12,888 KiB RSS / 9,335 KiB PSS.
 - Optional Phase 5.3-5.4 collaboration with `folio-collab-host` and
-  self-hostable `folio-collab-relay`: explicitly shared text documents,
+  self-hostable `folio-collab-relay`: explicitly shared text documents
+  with multi-document mapping (the first shared document maps onto the
+  current buffer on join; further documents stay unmapped until mapped
+  to new tabs, and unmapping is local only),
   owner/editor/viewer invites with expiry/max-use/revocation,
   XChaCha20-Poly1305 document/presence payloads, presence, reconnect,
   bounded offline queue, anti-entropy sync, room-key epoch rotation, room

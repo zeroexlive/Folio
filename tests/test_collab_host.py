@@ -95,6 +95,12 @@ class Helper:
             lambda m: m.get("method") == "collab/remote-text" and
             m.get("params", {}).get("text") == text)
 
+    def wait_remote_doc(self, doc_id, text):
+        return self.wait_for(
+            lambda m: m.get("method") == "collab/remote-text" and
+            m.get("params", {}).get("docId") == doc_id and
+            m.get("params", {}).get("text") == text)
+
     def start(self, port, role, token):
         self.wait_result(self.request("initialize"))
         self.wait_result(self.request("collab/start", {
@@ -218,6 +224,22 @@ def main():
                        any(p.get("displayName") == "Editor" and
                            p.get("cursor") == 5
                            for p in m.get("params", {}).get("peers", [])))
+
+        # A second explicitly shared document syncs independently. The
+        # idle pause also proves helper IPC is not starved while the
+        # relay connection has no socket activity.
+        time.sleep(1)
+        owner.wait_result(owner.request("collab/share", {
+            "docId": "doc-notes", "displayPath": "docs/notes.md",
+            "text": "notes\n"}))
+        editor.wait_for(lambda m: m.get("method") == "collab/document" and
+                        m.get("params", {}).get("docId") == "doc-notes")
+        editor.wait_result(editor.request("collab/map",
+                                          {"docId": "doc-notes"}))
+        editor.wait_remote_doc("doc-notes", "notes\n")
+        editor.wait_result(editor.request("collab/local-edit", {
+            "docId": "doc-notes", "text": "notes from editor\n"}))
+        owner.wait_remote_doc("doc-notes", "notes from editor\n")
 
         # Partition: editor queues an offline edit while owner edits too.
         editor.wait_result(editor.request("collab/disconnect"))

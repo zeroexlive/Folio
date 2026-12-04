@@ -609,8 +609,8 @@ static void assistant_settings(cui_ctx*ui){
     cui_secondary(ui,"Profile test uses the provider /models endpoint. Edit proposals require review and are never saved automatically. No assistant tools, workspace indexing, or transcript history.");
 }
 /* Collaboration UI state. Networking, encryption, and CRDT replicas live in
- * folio-collab-host; this code only maps one explicitly shared document to a
- * local buffer and never saves, commits, or pushes automatically. */
+ * folio-collab-host; this code maps explicitly shared documents to local
+ * buffers and never saves, commits, or pushes automatically. */
 static FolioCollabClient collab_client;
 static char collab_helper_path[PATH];
 static bool collab_open;
@@ -619,9 +619,10 @@ static char collab_relay_url[256] = "ws://127.0.0.1:8765";
 static char collab_join_code[1024];
 static char collab_invite_code[1024];
 static char collab_room_key[64];
-static int collab_mapped_doc;
-static char collab_mapped_id[129];
-static unsigned long collab_last_sent_generation;
+typedef struct {int doc;char id[129];unsigned long sent_generation;} CollabMap;
+static CollabMap collab_maps[FOLIO_COLLAB_CLIENT_MAX_DOCS];
+static size_t collab_map_count;
+static Doc *newdoc(void);
 static int collab_pending_join_doc;
 static unsigned long long collab_last_presence_ms;
 static char collab_status[256];
@@ -660,11 +661,25 @@ static Doc *collab_doc_by_id(int id){
     for(int i=0;i<a.n;i++)if(a.d[i].id==id)return &a.d[i];
     return NULL;
 }
-static void collab_apply_remote(const char *text){
-    Doc*d=collab_doc_by_id(collab_mapped_doc);size_t old_len,new_len,prefix=0,suffix=0;
+static CollabMap *collab_map_by_id(const char *id){
+    for(size_t i=0;i<collab_map_count;i++)if(!strcmp(collab_maps[i].id,id))return &collab_maps[i];
+    return NULL;
+}
+static CollabMap *collab_map_by_doc(int doc){
+    for(size_t i=0;i<collab_map_count;i++)if(collab_maps[i].doc==doc)return &collab_maps[i];
+    return NULL;
+}
+static CollabMap *collab_map_add(int doc,const char *id,unsigned long generation){
+    if(collab_map_count>=FOLIO_COLLAB_CLIENT_MAX_DOCS)return NULL;
+    CollabMap*m=&collab_maps[collab_map_count++];
+    m->doc=doc;snprintf(m->id,sizeof m->id,"%s",id);m->sent_generation=generation;
+    return m;
+}
+static void collab_apply_remote(CollabMap*m,const char *text){
+    Doc*d=m?collab_doc_by_id(m->doc):NULL;size_t old_len,new_len,prefix=0,suffix=0;
     if(!d||!text)return;
     if(d->external){snprintf(collab_status,sizeof collab_status,"Sync paused: mapped file changed on disk");return;}
-    if(!strcmp(d->code,text)){collab_last_sent_generation=d->generation;return;}
+    if(!strcmp(d->code,text)){m->sent_generation=d->generation;return;}
     if(strlen(text)>=CAP){snprintf(collab_status,sizeof collab_status,"Remote document exceeds Folio capacity");return;}
     old_len=strlen(d->code);new_len=strlen(text);
     while(prefix<old_len&&prefix<new_len&&d->code[prefix]==text[prefix])prefix++;
@@ -673,7 +688,7 @@ static void collab_apply_remote(const char *text){
     strcpy(d->code,text);d->dirty=true;d->generation++;d->revision++;
     if((size_t)d->cursor>prefix&&suffix&& (size_t)d->cursor>=old_len-suffix)d->cursor=(int)(new_len-suffix+(size_t)d->cursor-(old_len-suffix));
     else if((size_t)d->cursor>new_len)d->cursor=(int)new_len;
-    collab_last_sent_generation=d->generation;last_edit_ms=monotonic_ms();
+    m->sent_generation=d->generation;last_edit_ms=monotonic_ms();
     status("Collaboration update applied to buffer; not saved");
 }
 static void collab_tick(void){
@@ -681,12 +696,15 @@ static void collab_tick(void){
     folio_collab_client_poll(&collab_client);
     for(size_t i=0;i<collab_client.event_count;i++){
         FolioCollabClientEvent*e=&collab_client.events[i];
-        if(e->kind==FOLIO_COLLAB_EVENT_DOCUMENT&&collab_pending_join_doc&&!collab_mapped_id[0]){
-            collab_mapped_doc=collab_pending_join_doc;collab_pending_join_doc=0;
-            snprintf(collab_mapped_id,sizeof collab_mapped_id,"%s",e->doc_id);
-            folio_collab_client_map(&collab_client,collab_mapped_id);
-        }else if(e->kind==FOLIO_COLLAB_EVENT_REMOTE_TEXT&&!strcmp(e->doc_id,collab_mapped_id)){
-            collab_apply_remote(e->text);
+        if(e->kind==FOLIO_COLLAB_EVENT_DOCUMENT&&collab_pending_join_doc&&!collab_map_by_id(e->doc_id)){
+            Doc*target=collab_doc_by_id(collab_pending_join_doc);
+            collab_pending_join_doc=0;
+            if(target&&collab_map_add(target->id,e->doc_id,target->generation))
+                folio_collab_client_map(&collab_client,e->doc_id);
+            else snprintf(collab_status,sizeof collab_status,"Shared document could not be mapped (limit reached)");
+        }else if(e->kind==FOLIO_COLLAB_EVENT_REMOTE_TEXT){
+            CollabMap*m=collab_map_by_id(e->doc_id);
+            if(m)collab_apply_remote(m,e->text);
         }else if(e->kind==FOLIO_COLLAB_EVENT_KEY_ROTATED){
             if(e->text)snprintf(collab_room_key,sizeof collab_room_key,"%s",e->text);
             collab_invite_code[0]=0;
@@ -698,17 +716,19 @@ static void collab_tick(void){
         }
     }
     folio_collab_client_clear_events(&collab_client);
-    Doc*d=collab_doc_by_id(collab_mapped_doc);
-    if(d&&collab_mapped_id[0]&&strcmp(collab_client.role,"viewer")&&d->generation!=collab_last_sent_generation){
+    if(strcmp(collab_client.role,"viewer"))for(size_t i=0;i<collab_map_count;i++){
+        CollabMap*m=&collab_maps[i];Doc*d=collab_doc_by_id(m->doc);
+        if(!d||d->generation==m->sent_generation)continue;
         if(strlen(d->code)>256*1024){snprintf(collab_status,sizeof collab_status,"Shared document exceeds 256 KiB prototype limit");}
-        else if(!folio_collab_client_local_edit(&collab_client,collab_mapped_id,d->code))collab_last_sent_generation=d->generation;
+        else if(!folio_collab_client_local_edit(&collab_client,m->id,d->code))m->sent_generation=d->generation;
     }
     unsigned long long now=monotonic_ms();
-    if(d&&collab_mapped_id[0]&&now-collab_last_presence_ms>=500){
+    Doc*d=current();CollabMap*current_map=d?collab_map_by_doc(d->id):NULL;
+    if(d&&current_map&&now-collab_last_presence_ms>=500){
         size_t cursor=(size_t)clamp(d->cursor,0,(int)strlen(d->code));
         size_t start=cursor,end=cursor;
         if(assistant_selection_doc==d->id&&assistant_selection_generation==d->generation){start=assistant_selection_start;end=assistant_selection_end;}
-        folio_collab_client_presence(&collab_client,collab_mapped_id,cursor,start,end,now-last_edit_ms<2000);
+        folio_collab_client_presence(&collab_client,current_map->id,cursor,start,end,now-last_edit_ms<2000);
         collab_last_presence_ms=now;
     }
 }
@@ -716,12 +736,35 @@ static bool collab_share_current(void){
     Doc*d=current();char random[33];
     if(!d||!collab_client.active){status("Open a document and join a room first");return false;}
     if(strlen(d->code)>256*1024){status("Shared document exceeds 256 KiB prototype limit");return false;}
+    if(collab_map_by_doc(d->id)){status("Current document is already shared");return false;}
+    if(collab_map_count>=FOLIO_COLLAB_CLIENT_MAX_DOCS){status("Shared document limit reached");return false;}
     if(!collab_random_hex(random,sizeof random,16))return false;
-    snprintf(collab_mapped_id,sizeof collab_mapped_id,"doc-%s",random);
-    collab_mapped_doc=d->id;collab_last_sent_generation=d->generation;
-    if(folio_collab_client_share(&collab_client,collab_mapped_id,assistant_attachment_path(d),d->code)){status("Could not share current document");return false;}
+    char doc_id[129];snprintf(doc_id,sizeof doc_id,"doc-%s",random);
+    if(folio_collab_client_share(&collab_client,doc_id,assistant_attachment_path(d),d->code)){status("Could not share current document");return false;}
+    collab_map_add(d->id,doc_id,d->generation);
     snprintf(collab_status,sizeof collab_status,"Sharing %s",assistant_attachment_path(d));
     return true;
+}
+static void collab_map_room_document(const FolioCollabClientDocument *shared){
+    Doc*target;const char*name;
+    if(!shared||collab_map_by_id(shared->doc_id))return;
+    if(collab_map_count>=FOLIO_COLLAB_CLIENT_MAX_DOCS){status("Shared document limit reached");return;}
+    target=newdoc();
+    if(!target)return;
+    name=strrchr(shared->display_path,'/');
+    name=name?name+1:shared->display_path;
+    if(name[0])snprintf(target->name,sizeof target->name,"%s",name);
+    if(!collab_map_add(target->id,shared->doc_id,target->generation)){status("Shared document limit reached");return;}
+    if(folio_collab_client_map(&collab_client,shared->doc_id))status("Could not map shared document");
+    else snprintf(collab_status,sizeof collab_status,"Mapped %s to a new tab; remote edits will mark it dirty",target->name);
+}
+static void collab_unmap_document(const char *doc_id){
+    for(size_t i=0;i<collab_map_count;i++)if(!strcmp(collab_maps[i].id,doc_id)){
+        memmove(&collab_maps[i],&collab_maps[i+1],(collab_map_count-i-1)*sizeof collab_maps[0]);
+        collab_map_count--;
+        snprintf(collab_status,sizeof collab_status,"Unmapped locally; the document remains shared in the room");
+        return;
+    }
 }
 static void collab_create_room(void){
     Doc*d=current();char room[33],auth[65];unsigned char key[32];
@@ -759,7 +802,7 @@ static void collab_join_room(void){
     while(strlen(key)%4){size_t len=strlen(key);if(len+1>=sizeof key){status("Invalid collaboration invite key");return;}key[len]='=';key[len+1]=0;}
     snprintf(collab_relay_url,sizeof collab_relay_url,"%s://%s",transport,relay);
     snprintf(collab_room_key,sizeof collab_room_key,"%s",key);
-    collab_pending_join_doc=d->id;collab_mapped_doc=0;collab_mapped_id[0]=0;
+    collab_pending_join_doc=d->id;collab_map_count=0;
     if(folio_collab_client_start(&collab_client,collab_helper_path,collab_relay_url,room,collab_display_name,role,auth,key,atoll(epoch_text))){snprintf(collab_status,sizeof collab_status,"%s",collab_client.error);collab_pending_join_doc=0;}
 }
 static void collab_make_invite(const char *role){
@@ -778,7 +821,7 @@ static void collab_make_invite(const char *role){
 }
 static void collab_leave(void){
     folio_collab_client_close(&collab_client);
-    collab_mapped_doc=0;collab_mapped_id[0]=0;collab_pending_join_doc=0;collab_invite_code[0]=0;
+    collab_map_count=0;collab_pending_join_doc=0;collab_invite_code[0]=0;
     snprintf(collab_status,sizeof collab_status,"Left collaboration room");
 }
 static void collab_panel(cui_ctx*ui){
@@ -792,12 +835,26 @@ static void collab_panel(cui_ctx*ui){
         if(!collab_client.active){
             if(cui_button(ui,"Create room and share current document",.icon=CUI_ICON_USERS,.variant=CUI_BUTTON_PRIMARY))collab_create_room();
             cui_text(ui,"Invite code");cui_textarea(ui,"collab-join-code",collab_join_code,sizeof collab_join_code,.placeholder="folio-collab://127.0.0.1:8765/...",.height=72);
-            cui_secondary(ui,"Joining maps the first shared document onto the current buffer and replaces its contents when the snapshot arrives.");
+            cui_secondary(ui,"Joining maps the first shared document onto the current buffer (replacing its contents). Further shared documents stay unmapped until you map them to new tabs.");
             if(cui_button(ui,"Join room",.icon=CUI_ICON_CHECK))collab_join_room();
         }else{
             cui_textf(ui,"Room %s  /  %s  /  %s  /  epoch %lld",collab_client.room_id,collab_client.role,collab_client.state,collab_client.epoch?collab_client.epoch:1);
             cui_textf(ui,"Offline queue: %lld",collab_client.queued);
-            if(collab_mapped_id[0]){Doc*d=collab_doc_by_id(collab_mapped_doc);cui_textf(ui,"Mapped: %s",d?d->name:"closed document");}
+            cui_textf(ui,"Shared documents: %zu mapped / %zu in room",collab_map_count,collab_client.document_count);
+            cui_secondary(ui,"Your room role applies to every shared document. Unmapping is local only; it does not remove a document from the room.");
+            for(size_t i=0;i<collab_client.document_count;i++){
+                FolioCollabClientDocument*shared=&collab_client.documents[i];
+                CollabMap*m=collab_map_by_id(shared->doc_id);
+                Doc*d=m?collab_doc_by_id(m->doc):NULL;
+                cui_push_id_int(ui,(int)i+2000);
+                cui_row(ui,.gap=8){
+                    cui_textf(ui,"%s%s",shared->display_path[0]?shared->display_path:shared->doc_id,m?(d&&d->dirty?"  (mapped, dirty)":"  (mapped)"):"  (unmapped)");
+                    cui_spacer(ui);
+                    if(m){if(cui_button(ui,"Unmap"))collab_unmap_document(shared->doc_id);}
+                    else if(cui_button(ui,"Map to new tab"))collab_map_room_document(shared);
+                }
+                cui_pop_id(ui);
+            }
             cui_text(ui,"Participants",.font=CUI_FONT_MEDIUM);
             for(size_t i=0;i<collab_client.peer_count;i++){
                 FolioCollabClientPeer*p=&collab_client.peers[i];
@@ -826,7 +883,7 @@ static void collab_panel(cui_ctx*ui){
                 else if(cui_button(ui,"Pause sync"))folio_collab_client_disconnect(&collab_client);
                 if(cui_button(ui,"Leave",.variant=CUI_BUTTON_DANGER))collab_leave();
             }
-            if(!strcmp(collab_client.role,"viewer"))cui_secondary(ui,"Viewer role: the mapped document is read-only in the classic editor and the relay rejects updates.");
+            if(!strcmp(collab_client.role,"viewer"))cui_secondary(ui,"Viewer role: mapped documents are read-only in the classic editor and the relay rejects updates.");
         }
         if(collab_client.error[0])cui_text(ui,collab_client.error,.color=CUI_RGB(0xef7777));
         if(collab_status[0])cui_secondary(ui,collab_status);
@@ -1433,10 +1490,10 @@ static void editor(cui_ctx*ui,int*line,int*col){
  cui_column(ui,.width=CUI_FILL,.height=CUI_FILL,.gap=0){
  if(a.n){cui_doc_tab tabs[MAX];char labels[MAX][160];for(int i=0;i<a.n;i++){snprintf(labels[i],sizeof labels[i],"%.120s##%d",a.d[i].name,a.d[i].id);const char *ext=strrchr(a.d[i].name,'.');const char *icon=ext&&(!strcasecmp(ext,".json"))?CUI_ICON_LIST:ext&&(!strcasecmp(ext,".md")||!strcasecmp(ext,".txt"))?CUI_ICON_FILE_TEXT:CUI_ICON_CODE;tabs[i]=(cui_doc_tab){labels[i],icon,a.d[i].path,a.d[i].dirty};}cui_doc_tabs_result tr=cui_doc_tabs(ui,"documents",tabs,a.n,&a.active,.no_reorder=true);if(tr.close>=0&&tr.close<a.n){a.active=tr.close;request_close();}}
  Doc*d=current();if(d){const char *crumb=d->path[0]?d->path:d->name;size_t root_len=strlen(root);if(d->path[0]&&!strncmp(d->path,root,root_len)&&d->path[root_len]=='/')crumb=d->path+root_len+1;cui_row(ui,.pad_x=14,.pad_y=5,.gap=8){cui_text(ui,crumb,.size=12,.color=CUI_COLOR_TEXT_MUTED,.nowrap=true,.width=CUI_FILL);if(d->external)cui_text(ui,"Changed on disk",.size=12,.color=CUI_COLOR_ACCENT);if(cui_button(ui,names[mode(d)],.size=CUI_SIZE_SM,.variant=CUI_BUTTON_GHOST))palette=true;}
- cui_row(ui,.width=CUI_FILL,.height=CUI_FILL,.gap=0){cui_column(ui,.width=CUI_FILL,.height=CUI_FILL){cui_push_id_int(ui,d->id);cui_push_id_int(ui,d->revision);AdvView*v=advanced_mode?advanced_get(d):NULL;if(v){if(select_pending){adv_select_next(&v->model);select_pending=false;}if(goto_line>0){advanced_ui_goto(v,(size_t)(goto_line-1),0);goto_line=0;}if(find_pending){advanced_ui_find(v,search);find_pending=false;}int count=0;cui_text_mark*marks=doc_marks(d,&count);advanced_ui_draw(ui,v,font_size,indent,theme.syntax,marks,count,semantic_spans,(semantic_enabled&&semantic_doc==d->id&&semantic_generation==d->generation&&semantic_epoch==d->lsp_epoch)?semantic_count:0);d->cursor=(int)v->model.cursors[0].pos;assistant_selection_doc=d->id;assistant_selection_start=v->model.cursors[0].anchor<v->model.cursors[0].pos?v->model.cursors[0].anchor:v->model.cursors[0].pos;assistant_selection_end=v->model.cursors[0].anchor>v->model.cursors[0].pos?v->model.cursors[0].anchor:v->model.cursors[0].pos;assistant_selection_generation=d->generation;*line=(int)adv_line(&v->model,v->model.cursors[0].pos)+1;*col=(int)adv_column(&v->model,v->model.cursors[0].pos,indent)+1;total=(int)v->model.line_count;}else{if(select_pending){size_t lo,hi;if(edit_word(d->code,(size_t)d->cursor,&lo,&hi))cui_code_editor_select(ui,"editor",(int)lo,(int)hi);select_pending=false;}if(goto_line>0){cui_code_editor_goto(ui,"editor",goto_line,1);goto_line=0;}if(find_pending){cui_code_editor_find(ui,"editor",search);find_pending=false;}double editor_start=perf_profile?perf_now():0; int mark_count=0;cui_text_mark*marks=doc_marks(d,&mark_count);cui_code_editor_result r=cui_code_editor(ui,"editor",d->code,CAP,.lang=lang(d),.height=-1,.tab_size=indent,.size=font_size,.marks=marks,.mark_count=mark_count,.read_only=collab_client.active&&!strcmp(collab_client.role,"viewer")&&collab_mapped_doc==d->id);if(perf_profile)perf_editor_ms+=perf_now()-editor_start;if(r.changed){last_edit_ms=monotonic_ms();d->dirty=true;d->generation++;last_edit_ms=monotonic_ms();if(backup_id==d->id)backup_id=0;}d->cursor=r.cursor;assistant_selection_doc=d->id;assistant_selection_start=(size_t)(r.anchor<r.cursor?r.anchor:r.cursor);assistant_selection_end=(size_t)(r.anchor>r.cursor?r.anchor:r.cursor);assistant_selection_generation=d->generation;if(r.refused)status("Document capacity reached");*line=r.line;*col=r.column;total=r.line_count;}cui_pop_id(ui);cui_pop_id(ui);}if(minimap&&!perf_focus)preview_map(ui,d,*line,total);}
+ cui_row(ui,.width=CUI_FILL,.height=CUI_FILL,.gap=0){cui_column(ui,.width=CUI_FILL,.height=CUI_FILL){cui_push_id_int(ui,d->id);cui_push_id_int(ui,d->revision);AdvView*v=advanced_mode?advanced_get(d):NULL;if(v){if(select_pending){adv_select_next(&v->model);select_pending=false;}if(goto_line>0){advanced_ui_goto(v,(size_t)(goto_line-1),0);goto_line=0;}if(find_pending){advanced_ui_find(v,search);find_pending=false;}int count=0;cui_text_mark*marks=doc_marks(d,&count);advanced_ui_draw(ui,v,font_size,indent,theme.syntax,marks,count,semantic_spans,(semantic_enabled&&semantic_doc==d->id&&semantic_generation==d->generation&&semantic_epoch==d->lsp_epoch)?semantic_count:0);d->cursor=(int)v->model.cursors[0].pos;assistant_selection_doc=d->id;assistant_selection_start=v->model.cursors[0].anchor<v->model.cursors[0].pos?v->model.cursors[0].anchor:v->model.cursors[0].pos;assistant_selection_end=v->model.cursors[0].anchor>v->model.cursors[0].pos?v->model.cursors[0].anchor:v->model.cursors[0].pos;assistant_selection_generation=d->generation;*line=(int)adv_line(&v->model,v->model.cursors[0].pos)+1;*col=(int)adv_column(&v->model,v->model.cursors[0].pos,indent)+1;total=(int)v->model.line_count;}else{if(select_pending){size_t lo,hi;if(edit_word(d->code,(size_t)d->cursor,&lo,&hi))cui_code_editor_select(ui,"editor",(int)lo,(int)hi);select_pending=false;}if(goto_line>0){cui_code_editor_goto(ui,"editor",goto_line,1);goto_line=0;}if(find_pending){cui_code_editor_find(ui,"editor",search);find_pending=false;}double editor_start=perf_profile?perf_now():0; int mark_count=0;cui_text_mark*marks=doc_marks(d,&mark_count);cui_code_editor_result r=cui_code_editor(ui,"editor",d->code,CAP,.lang=lang(d),.height=-1,.tab_size=indent,.size=font_size,.marks=marks,.mark_count=mark_count,.read_only=collab_client.active&&!strcmp(collab_client.role,"viewer")&&collab_map_by_doc(d->id)!=NULL);if(perf_profile)perf_editor_ms+=perf_now()-editor_start;if(r.changed){last_edit_ms=monotonic_ms();d->dirty=true;d->generation++;last_edit_ms=monotonic_ms();if(backup_id==d->id)backup_id=0;}d->cursor=r.cursor;assistant_selection_doc=d->id;assistant_selection_start=(size_t)(r.anchor<r.cursor?r.anchor:r.cursor);assistant_selection_end=(size_t)(r.anchor>r.cursor?r.anchor:r.cursor);assistant_selection_generation=d->generation;if(r.refused)status("Document capacity reached");*line=r.line;*col=r.column;total=r.line_count;}cui_pop_id(ui);cui_pop_id(ui);}if(minimap&&!perf_focus)preview_map(ui,d,*line,total);}
  }else{cui_spacer(ui);cui_column(ui,.gap=10,.pad=28){cui_heading(ui,"Folio",1);cui_secondary(ui,"Native code editor  /  2.5.4 workbench");if(cui_button(ui,"New File     Ctrl+N",.icon=CUI_ICON_PLUS,.variant=CUI_BUTTON_GHOST))newdoc();if(cui_button(ui,"Open File     Ctrl+O",.icon=CUI_ICON_FILE_TEXT,.variant=CUI_BUTTON_GHOST))a.opening=true;if(cui_button(ui,"Open Folder",.icon=CUI_ICON_FOLDER_OPEN,.variant=CUI_BUTTON_GHOST))folder_picker=true;if(cui_button(ui,"Quick Open     Ctrl+P",.icon=CUI_ICON_SEARCH,.variant=CUI_BUTTON_GHOST))quick_open=true;}cui_spacer(ui);}
  }}
-static void secondary_editor(cui_ctx*ui){Doc*d=NULL;for(int i=0;i<a.n;i++)if(a.d[i].id==split_id)d=&a.d[i];cui_column(ui,.width=CUI_FILL,.height=CUI_FILL,.gap=0){cui_row(ui,.pad=3){cui_text(ui,d?d->name:"Split editor",.width=CUI_FILL);if(cui_button(ui,"Close",.variant=CUI_BUTTON_GHOST))split_open=false;}if(d&&d!=current()){cui_push_id_int(ui,d->id);cui_push_id_int(ui,d->revision);cui_code_editor_result r=cui_code_editor(ui,"secondary",d->code,CAP,.lang=lang(d),.height=-1,.size=font_size,.tab_size=indent);if(r.changed){last_edit_ms=monotonic_ms();d->dirty=true;d->generation++;last_edit_ms=monotonic_ms();if(backup_id==d->id)backup_id=0;}cui_pop_id(ui);cui_pop_id(ui);}else cui_secondary(ui,"Select another tab in the primary editor.");}}
+static void secondary_editor(cui_ctx*ui){Doc*d=NULL;for(int i=0;i<a.n;i++)if(a.d[i].id==split_id)d=&a.d[i];cui_column(ui,.width=CUI_FILL,.height=CUI_FILL,.gap=0){cui_row(ui,.pad=3){cui_text(ui,d?d->name:"Split editor",.width=CUI_FILL);if(cui_button(ui,"Close",.variant=CUI_BUTTON_GHOST))split_open=false;}if(d&&d!=current()){cui_push_id_int(ui,d->id);cui_push_id_int(ui,d->revision);cui_code_editor_result r=cui_code_editor(ui,"secondary",d->code,CAP,.lang=lang(d),.height=-1,.size=font_size,.tab_size=indent,.read_only=collab_client.active&&!strcmp(collab_client.role,"viewer")&&collab_map_by_doc(d->id)!=NULL);if(r.changed){last_edit_ms=monotonic_ms();d->dirty=true;d->generation++;last_edit_ms=monotonic_ms();if(backup_id==d->id)backup_id=0;}cui_pop_id(ui);cui_pop_id(ui);}else cui_secondary(ui,"Select another tab in the primary editor.");}}
 static void editors(cui_ctx*ui,int*line,int*col){if(split_open){cui_split(ui,"edit-split",&editor_split,.min_first=200,.min_second=200){editor(ui,line,col);cui_split_next(ui);secondary_editor(ui);}}else editor(ui,line,col);}
 static void workbench(cui_ctx*ui,int*line,int*col){if(output_panel&&!perf_focus){cui_split(ui,"vertical",&vertical_split,.vertical=true,.min_first=180,.min_second=120){editors(ui,line,col);cui_split_next(ui);output(ui);}}else editors(ui,line,col);}
 typedef struct {const char *icon;const char *label;bool selected;float *hover;bool *hot;} RailPaint;
