@@ -1275,7 +1275,8 @@ static int relay_callback(struct lws *wsi, enum lws_callback_reasons reason,
     case LWS_CALLBACK_SERVER_WRITEABLE: {
         Peer *peer = session->peer;
         if (!peer) return 0;
-        while (peer->queue_head < peer->queue_count) {
+        if (peer->queue_head < peer->queue_count) {
+            /* libwebsockets allows one lws_write per writable callback. */
             char *json = peer->queue[peer->queue_head];
             size_t json_len = strlen(json);
             unsigned char *buffer = malloc(LWS_PRE + json_len);
@@ -1289,7 +1290,6 @@ static int relay_callback(struct lws *wsi, enum lws_callback_reasons reason,
             peer->queue_bytes -= json_len;
             free(json);
             peer->queue[peer->queue_head++] = NULL;
-            if ((size_t)written < json_len) break;
         }
         if (peer->queue_head == peer->queue_count) {
             peer->queue_head = 0;

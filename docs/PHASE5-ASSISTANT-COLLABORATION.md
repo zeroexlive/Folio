@@ -577,6 +577,16 @@ shared file-tree sync are no-go; OIDC is deferred; a hosted relay is no-go
 until license and operations decisions are made. No optional extension was
 implemented in this phase.
 
+Multi-document mapping update: the collaboration panel now lists every
+shared document in the room with mapped/unmapped and dirty state. Joining
+still maps the first shared document onto the current buffer; further
+shared documents are mapped to new tabs only when the user requests it,
+and unmapping is local only (the document remains shared in the room).
+Local edits, remote text, presence, and viewer read-only state are tracked
+per mapped document, up to the existing ten-document room limit. The
+helper event loop also services libwebsockets non-blockingly so idle relay
+connections cannot starve stdin IPC.
+
 ## Decisions and defaults
 
 Defaults chosen by this design:

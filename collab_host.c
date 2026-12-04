@@ -887,7 +887,8 @@ static int ws_callback(struct lws *wsi, enum lws_callback_reasons reason,
     case LWS_CALLBACK_CLIENT_WRITEABLE:
         if (ws_closing) return -1;
         if (!joined) return 0;
-        while (out_head < out_count) {
+        if (out_head < out_count) {
+            /* libwebsockets allows one lws_write per writable callback. */
             char *json = out_queue[out_head];
             size_t json_len = strlen(json);
             unsigned char *buffer = malloc(LWS_PRE + json_len);
@@ -901,16 +902,15 @@ static int ws_callback(struct lws *wsi, enum lws_callback_reasons reason,
             out_bytes -= json_len;
             free(json);
             out_queue[out_head++] = NULL;
-            if ((size_t)written < json_len) break;
         }
         if (out_head == out_count) {
             out_head = 0;
             out_count = 0;
             out_bytes = 0;
+            notify_status("connected");
         } else {
             lws_callback_on_writable(wsi);
         }
-        notify_status("connected");
         return 0;
     case LWS_CALLBACK_CLIENT_CONNECTION_ERROR:
     case LWS_CALLBACK_CLOSED:
@@ -1485,7 +1485,10 @@ int main(void)
                 if (rc < 0) break;
             }
         }
-        if (ws_context) lws_service(ws_context, 0);
+        /* -1 services pending events without blocking in poll(); a
+         * nonnegative timeout is ignored by libwebsockets and would
+         * starve stdin IPC while the relay connection is idle. */
+        if (ws_context) lws_service_tsi(ws_context, -1, 0);
         if (started && !ws_wsi && !manual_disconnect && !fatal_error &&
             reconnect_at_ms && now_ms() >= reconnect_at_ms) {
             reconnect_at_ms = 0;
