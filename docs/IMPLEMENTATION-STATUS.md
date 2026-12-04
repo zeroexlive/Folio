@@ -60,8 +60,10 @@ Tree-sitter, ACP, full docking, graphical icon packs, caret-anchored LSP
 popups, full workspace rename, editable hex, disk treemap, remote workspaces,
 updater, full VS Code extension compatibility, assistant providers, and
 real-time collaboration. Phase 5 has a design baseline in
-`docs/PHASE5-ASSISTANT-COLLABORATION.md`; no assistant or collaboration
-service is implemented yet.
+`docs/PHASE5-ASSISTANT-COLLABORATION.md`. Phase 5.0 adds bounded helper IPC,
+protocol schemas/fixtures, fake provider/relay tests, and dependency
+decisions in `docs/PHASE5-DEPENDENCY-EVALUATION.md`; no assistant or
+collaboration service is implemented yet.
 
 See `docs/AUDIT.md` for the detailed P0 audit and `docs/UI-ROADMAP.md` for
 the phased reference-UI plan. Phase 1 establishes the reference design tokens,
