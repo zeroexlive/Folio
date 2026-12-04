@@ -77,8 +77,9 @@ a small CommonJS extension API subset.
 
 Not complete: Tree-sitter, ACP, full docking, graphical icon packs,
 caret-anchored LSP popups, full workspace rename, editable hex, disk treemap,
-remote workspaces, updater, VS Code extension compatibility, and real-time
-collaboration.
+remote workspaces, updater, VS Code extension compatibility, assistant
+providers, and real-time collaboration. See
+`docs/PHASE5-ASSISTANT-COLLABORATION.md` for the Phase 5 design baseline.
 
 No project license file is present yet. A license must be chosen before
 public distribution.

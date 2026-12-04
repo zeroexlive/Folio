@@ -190,22 +190,30 @@ Purpose: match the second reference screen with real Git data.
 Exit gate: deterministic Git screenshot aligns by region; graph scrolling and
 selection meet frame/input budgets; destructive Git actions require review.
 
-## Phase 5 — Floating assistant and collaboration placeholders
+## Phase 5 — Real assistant and collaboration
 
-Purpose: match composition without fabricating services.
+Purpose: add the reference assistant and presence composition only behind
+real, explicitly configured services.
 
-- Implement the floating assistant surface only behind an explicit provider
-  configuration: model picker, context attachments, streaming, cancellation,
-  edit review/apply, token/cost display where available, and no code egress
-  without user action.
-- Implement presence/share-session UI only when a real collaboration protocol,
-  identity, permissions, conflict model, and encryption/transport design are
-  approved. Until then, do not show fake teammates, cursors, or Go Live state.
-- Keep AI/collaboration processes out of UltraLite startup and idle memory;
-  load on demand and terminate when disabled.
+The design baseline is
+[`PHASE5-ASSISTANT-COLLABORATION.md`](PHASE5-ASSISTANT-COLLABORATION.md).
+It specifies optional on-demand assistant/collaboration helpers, an
+OpenAI-compatible provider adapter first, exact context consent, reviewed
+edit proposals, a self-hostable encrypted relay, CRDT evaluation gates,
+invite roles, presence, resource limits, and implementation slices.
 
-Exit gate: no decorative fake service UI; enabled services have privacy,
-cancellation, failure, and cost controls.
+- No helper, network connection, floating assistant, presence, avatar, or
+  Go Live state exists while the feature is unconfigured.
+- Assistant code egress requires a visible context manifest; edits require
+  review and stale-base checks; tools are deferred.
+- Collaboration shares explicitly selected text documents first, with
+  end-to-end encryption and revocation/epoch rotation by default.
+- Neither service exposes terminal execution, secrets, arbitrary filesystem
+  access, or Git credentials.
+
+Exit gate: enabled services have privacy, cancellation, failure, cost,
+permission, convergence, and resource controls verified by tests. Design
+completion alone does not mark either service implemented.
 
 ## Phase 6 — Polish, accessibility, and release hardening
 
@@ -238,7 +246,8 @@ gates pass together; no phase is declared complete from screenshots alone.
 
 ## Immediate next slice
 
-Start with Phase 0 plus the Phase 1 shell: deterministic Editor/Git demo
-states, screenshot/benchmark harness, theme tokens, title bar, activity rail,
-status bar, and panel geometry. This gives the largest visual convergence
-without destabilizing editor, Explorer, Git, or LSP behavior.
+Phases 1-4 have established the reference shell, Explorer/editor, rail
+surfaces, and Source Control/Commit Graph. Phase 5 design is recorded in
+`PHASE5-ASSISTANT-COLLABORATION.md`; implementation awaits the provider,
+identity, encryption, and relay decisions listed there. Phase 6 polish and
+release hardening can proceed independently.
