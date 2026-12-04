@@ -29,7 +29,25 @@ class Handler(BaseHTTPRequestHandler):
         if self.path != "/v1/models":
             self.send_json(404, {"error": {"message": "not found"}})
             return
-        self.send_json(200, {"data": [{"id": "fake-model"}]})
+        authorization = self.headers.get("Authorization")
+        if authorization is not None and authorization != "Bearer fake-token":
+            self.send_json(401, {"error": {"message": "unauthorized"}})
+            return
+        self.send_json(
+            200,
+            {
+                "data": [
+                    {"id": name}
+                    for name in (
+                        "fake-model",
+                        "fake-malformed",
+                        "fake-slow",
+                        "fake-hang",
+                        "fake-large",
+                    )
+                ]
+            },
+        )
 
     def do_POST(self):
         if self.path != "/v1/chat/completions":
@@ -51,7 +69,7 @@ class Handler(BaseHTTPRequestHandler):
             self.send_json(400, {"error": {"message": "invalid json"}})
             return
         model = request.get("model")
-        if model not in {"fake-model", "fake-malformed", "fake-slow"}:
+        if model not in {"fake-model", "fake-malformed", "fake-slow", "fake-hang", "fake-large"}:
             self.send_json(404, {"error": {"message": "model not found"}})
             return
 
@@ -59,6 +77,15 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Content-Type", "text/event-stream")
         self.send_header("Cache-Control", "no-cache")
         self.end_headers()
+        if model == "fake-hang":
+            time.sleep(5)
+        if model == "fake-large":
+            chunk = {"choices": [{"delta": {"content": "x" * 5000}}]}
+            self.wfile.write(
+                b"data: " + json.dumps(chunk, separators=(",", ":")).encode() + b"\n\n"
+            )
+            self.wfile.write(b"data: [DONE]\n\n")
+            return
         if model == "fake-malformed":
             self.wfile.write(b"data: {not-json}\n\n")
             return

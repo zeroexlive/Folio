@@ -1,8 +1,8 @@
 # Phase 5 design: real assistant and collaboration
 
 Date: 2026-12-04
-Status: design baseline; Phase 5.0 protocol spikes are implemented, but
-neither service is implemented yet.
+Status: design baseline; Phase 5.0 protocol spikes and the Phase 5.1
+read-only assistant slice are implemented. Collaboration is not implemented.
 
 Phase 5 adds the assistant and live-collaboration elements shown in the
 reference only when they are backed by real, explicitly configured services.
@@ -427,6 +427,25 @@ still require minimal-build size/memory measurement before production use.
 
 Exit gate: local fake-provider tests cover streaming, cancellation, limits,
 authentication failure, malformed events, and secret non-disclosure.
+
+Phase 5.1 result: `folio-assistant-host` is an optional on-demand helper
+using libcurl/OpenSSL and optional libsecret. Folio stores one non-secret
+profile at `$XDG_CONFIG_HOME/folio/assistant.json` (mode 0600), shows the
+assistant rail item only when the profile and helper exist, and requires
+exact-context review before each remote request. The preview shows the exact
+provider JSON body, including the system instruction and attachment
+wrappers; only the Authorization header is omitted. Attachment paths inside
+the workspace are sent workspace-relative. Profile testing uses the
+provider `/models` endpoint, so a chat-only endpoint without `/models` can
+fail the test even if chat completions would work. Attachments in this slice
+are current selection, current file, and current diagnostics; Git-diff and
+search-result attachments, remembered consent, multiple profiles, edit
+proposals, and tools remain deferred. Fake-provider integration tests cover
+profile test, streaming/usage, authentication failure, malformed SSE,
+output limit, cancellation, missing Secret Service item, and secret
+non-disclosure. Measured helper use during a hanging request was
+12,764 KiB RSS / 9,087 KiB PSS; UltraLite remained 22,012 KiB RSS /
+17,107 KiB PSS with no libcurl/libsecret mapping.
 
 ### 5.2 Assistant edit review
 

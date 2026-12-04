@@ -215,10 +215,12 @@ Exit gate: enabled services have privacy, cancellation, failure, cost,
 permission, convergence, and resource controls verified by tests. Design
 completion alone does not mark either service implemented.
 
-Phase 5.0 protocol spikes are complete: bounded helper IPC, schemas and
-fixtures, fake provider/relay tests, and dependency decisions are recorded.
-Assistant implementation starts at 5.1; collaboration still requires CRDT
-and libwebsockets minimal-build measurement.
+Phase 5.0 protocol spikes and Phase 5.1 read-only assistant are complete:
+bounded helper IPC, schemas/fixtures, fake provider/relay tests, provider
+profile/credential references, explicit context preview, streaming, and
+cancellation are implemented. Assistant edits/tools and collaboration still
+require their later slices; collaboration also requires CRDT and
+libwebsockets minimal-build measurement.
 
 ## Phase 6 — Polish, accessibility, and release hardening
 
@@ -252,7 +254,6 @@ gates pass together; no phase is declared complete from screenshots alone.
 ## Immediate next slice
 
 Phases 1-4 have established the reference shell, Explorer/editor, rail
-surfaces, and Source Control/Commit Graph. Phase 5 design is recorded in
-`PHASE5-ASSISTANT-COLLABORATION.md`; implementation awaits the provider,
-identity, encryption, and relay decisions listed there. Phase 6 polish and
-release hardening can proceed independently.
+surfaces, and Source Control/Commit Graph. Phase 5.1 read-only assistant is
+implemented; edit review, collaboration identity/encryption/relay decisions,
+and Phase 6 polish/release hardening remain.

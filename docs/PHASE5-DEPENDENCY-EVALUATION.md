@@ -12,7 +12,7 @@ the editor and UltraLite profile do not link them.
 | Area | Decision | Status |
 | --- | --- | --- |
 | Helper IPC | Folio-owned bounded Content-Length JSON-RPC profile | Implemented in `helper_protocol.c` |
-| Assistant HTTP/TLS | libcurl in `folio-assistant-host`, system OpenSSL backend by default | Approved for 5.1 |
+| Assistant HTTP/TLS | libcurl in `folio-assistant-host`, system OpenSSL backend by default | Implemented in 5.1 |
 | WebSocket | libwebsockets in `folio-collab-host` and relay, OpenSSL backend by default | Approved subject to minimal-build measurement |
 | Room cryptography | libsodium XChaCha20-Poly1305, Ed25519, and X25519 where needed | Approved for collaboration slices |
 | TLS backend | OpenSSL by default; mbedTLS only as a later constrained-device option | Approved |
@@ -179,9 +179,20 @@ Implemented in this slice:
 - Fake WebSocket relay with join, editor/viewer roles, duplicate update
   suppression, presence fan-out, and opaque payloads.
 
-Not implemented:
+Not implemented in 5.0:
 
 - Assistant or collaboration helper executables.
 - Provider credentials, settings UI, context consent, or edit proposals.
 - Production relay, authentication, E2EE, CRDT sync, or presence UI.
 - Any fake assistant or collaboration surface in Folio.
+
+## Phase 5.1 result
+
+`folio-assistant-host` now implements the libcurl/OpenSSL decision with
+certificate/hostname verification, no redirects, HTTP only for loopback
+profiles, bounded SSE parsing, cancellation, and credential lookup by
+environment-variable name or optional libsecret Secret Service item
+(attributes `application=folio`, `item=<configured name>`). The editor and
+UltraLite binaries do not link libcurl or libsecret. During a hanging
+fake-provider request the helper measured 12,764 KiB RSS / 9,087 KiB PSS,
+within the 16 MiB RSS target.

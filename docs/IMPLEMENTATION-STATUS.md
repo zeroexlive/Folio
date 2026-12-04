@@ -8,12 +8,14 @@ behavior from GUI integration that has only been smoke-tested.
 
 ## Verified
 
-- Core-only ASan/UBSan build: 14/14 tests passed, excluding optional
-  `clangd_integration` when `clangd` is absent.
-- Normal SDL2/CUI GUI build: compiled, 14/14 tests passed, Xvfb smoke test
-  stayed running.
-- UltraLite private static SDL2 build: compiled, 14/14 tests passed, Xvfb
-  smoke test stayed running, no shared SDL/OpenGL/Mesa/LLVM mappings.
+- Core-only ASan/UBSan build with assistant helper: 18/18 tests passed,
+  excluding optional `clangd_integration` when `clangd` is absent.
+- Normal SDL2/CUI GUI build with assistant helper: compiled, 18/18 tests
+  passed, Xvfb smoke test stayed running.
+- UltraLite private static SDL2 build: compiled, 17/17 tests passed
+  (assistant-helper integration excluded), Xvfb smoke test stayed running,
+  no shared SDL/OpenGL/Mesa/LLVM/libcurl/libsecret mappings. Benchmark:
+  22,012 KiB RSS / 17,107 KiB PSS.
 - Production Explorer filesystem operations are dirfd-relative after
   canonicalization and covered by `tests/test_explorer_fs.c`.
 - LSP UTF-16 conversion covers LF, CRLF, CR, astral characters, and invalid
@@ -44,6 +46,13 @@ behavior from GUI integration that has only been smoke-tested.
   previews, and workspace disk-usage reporting.
 - Tasks, output console, and optional libvterm interactive PTY terminal.
 - Small CommonJS extension API subset with Open VSX download/install support.
+- Optional Phase 5.1 read-only assistant with one OpenAI-compatible profile,
+  credential references, explicit context manifest/preview, streaming,
+  cancellation, usage, and errors. Networking/credential lookup are confined
+  to `folio-assistant-host`; fake-provider tests cover streaming, auth
+  failure, malformed events, output limits, cancellation, and secret
+  non-disclosure. Helper benchmark during a hanging request: 12,764 KiB RSS /
+  9,087 KiB PSS.
 
 ## Known limits and remaining P0 work
 
@@ -58,12 +67,10 @@ behavior from GUI integration that has only been smoke-tested.
 
 Tree-sitter, ACP, full docking, graphical icon packs, caret-anchored LSP
 popups, full workspace rename, editable hex, disk treemap, remote workspaces,
-updater, full VS Code extension compatibility, assistant providers, and
-real-time collaboration. Phase 5 has a design baseline in
-`docs/PHASE5-ASSISTANT-COLLABORATION.md`. Phase 5.0 adds bounded helper IPC,
-protocol schemas/fixtures, fake provider/relay tests, and dependency
-decisions in `docs/PHASE5-DEPENDENCY-EVALUATION.md`; no assistant or
-collaboration service is implemented yet.
+updater, full VS Code extension compatibility, assistant edit proposals or
+tools, and real-time collaboration. Phase 5 design is in
+`docs/PHASE5-ASSISTANT-COLLABORATION.md`; Phase 5.1 implements only the
+read-only assistant slice. Collaboration remains unimplemented.
 
 See `docs/AUDIT.md` for the detailed P0 audit and `docs/UI-ROADMAP.md` for
 the phased reference-UI plan. Phase 1 establishes the reference design tokens,
