@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.16)
-project(folio VERSION 2.5.3 LANGUAGES C)
+project(folio VERSION 2.5.4 LANGUAGES C)
 
 set(CMAKE_C_STANDARD 99)
 set(CMAKE_C_STANDARD_REQUIRED ON)
@@ -74,6 +74,7 @@ add_library(folio-core STATIC
   assistant.c
   assistant_client.c
   collab_crdt.c
+  collab_wire.c
   collab_client.c
 )
 folio_target_defaults(folio-core)
@@ -168,6 +169,10 @@ if(FOLIO_COLLAB_HOST)
           COMPONENT relay)
 endif()
 
+include(GNUInstallDirs)
+install(FILES THIRD-PARTY-NOTICES.md
+        DESTINATION ${CMAKE_INSTALL_DATADIR}/doc/folio)
+
 if(NOT FOLIO_CORE_ONLY)
   if(FOLIO_CUI_DIR)
     add_subdirectory("${FOLIO_CUI_DIR}" "${CMAKE_BINARY_DIR}/cui")
@@ -179,7 +184,7 @@ if(NOT FOLIO_CORE_ONLY)
     include(FetchContent)
     FetchContent_Declare(cui
       GIT_REPOSITORY https://github.com/yappologistic/CUI.git
-      # v1.5.0, pinned to the exact commit verified for Folio 2.5.3.
+      # v1.5.0, pinned to the exact commit verified for Folio 2.5.3+.
       GIT_TAG f9597a30d3bba4f7ef3e0f918e31c28bdcd4d2a3
       GIT_SHALLOW TRUE
     )
@@ -254,6 +259,12 @@ if(BUILD_TESTING)
                  helper_protocol)
   folio_add_test(folio-assistant-test tests/test_assistant.c assistant)
   folio_add_test(folio-collab-test tests/test_collab.c collaboration)
+  folio_add_test(folio-fuzz-smoke-test tests/test_fuzz_smoke.c fuzz_smoke)
+  folio_add_test(folio-accessibility-test tests/test_accessibility.c
+                 accessibility_contrast)
+  if(UNIX)
+    target_link_libraries(folio-accessibility-test PRIVATE m)
+  endif()
   find_package(Python3 COMPONENTS Interpreter QUIET)
   if(Python3_Interpreter_FOUND)
     add_test(NAME extension_manager
@@ -283,6 +294,10 @@ if(BUILD_TESTING)
                 ${CMAKE_BINARY_DIR})
       set_tests_properties(relay_install_remove PROPERTIES TIMEOUT 120)
     endif()
+    add_test(NAME install_upgrade_remove
+      COMMAND ${CMAKE_CURRENT_SOURCE_DIR}/scripts/test-install-remove.sh
+              ${CMAKE_BINARY_DIR})
+    set_tests_properties(install_upgrade_remove PROPERTIES TIMEOUT 120)
     if(FOLIO_ASSISTANT_HOST)
       add_test(NAME assistant_host
         COMMAND ${Python3_EXECUTABLE}

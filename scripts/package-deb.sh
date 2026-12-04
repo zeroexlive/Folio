@@ -5,14 +5,23 @@ cd "$(dirname "$0")/.."
 root=$PWD
 build=${FOLIO_BUILD_DIR:-build-lite}
 case "$build" in /*) ;; *) build="$root/$build";; esac
-version=2.5.3-1
+version=2.5.4-1
 for cmd in dpkg dpkg-deb dpkg-shlibdeps readelf strip ldd; do
  command -v "$cmd" >/dev/null || { echo "Missing $cmd (install dpkg-dev binutils)" >&2; exit 1; }
 done
+if [ ! -f "$root/THIRD-PARTY-NOTICES.md" ]; then
+ echo 'Missing THIRD-PARTY-NOTICES.md' >&2; exit 1
+fi
 if [ ! -x "$build/folio" ]; then
  echo 'Build UltraLite first: JOBS=$(nproc) ./scripts/build-ultralite.sh' >&2; exit 1
 fi
 grep -qx 'FOLIO_ULTRALITE:BOOL=ON' "$build/CMakeCache.txt" || { echo 'Not an UltraLite build' >&2; exit 1; }
+# Refuse stale binaries: any source newer than the binary requires a rebuild.
+stale=$(find "$root" -path "$root/.git" -prune -o -path "$root/.deps" -prune -o -path "$root/build-lite" -prune -o -path "$root/dist" -prune -o -type f \( -name '*.c' -o -name '*.h' -o -name 'CMakeLists.txt' \) -newer "$build/folio" -print | head -n 1)
+if [ -n "$stale" ]; then
+ echo "Stale UltraLite binary; source is newer: $stale" >&2
+ echo 'Rebuild before packaging.' >&2; exit 1
+fi
 arch=$(dpkg --print-architecture)
 machine=$(LC_ALL=C readelf -h "$build/folio" | sed -n 's/^ *Machine: *//p')
 case "$arch:$machine" in amd64:*X86-64*|arm64:AArch64|armhf:ARM|armel:ARM|i386:*80386*) ;; *) echo "Unsupported or mismatched native architecture: $arch / $machine" >&2; exit 1;; esac
@@ -37,16 +46,21 @@ for size in 32 48 64 128 256 512; do
  install -Dm644 "packaging/folio-$size.png" "$stage/usr/share/icons/hicolor/${size}x${size}/apps/folio.png"
 done
 mkdir -p "$stage/usr/share/folio/extensions"
-install -m 644 extensions/* "$stage/usr/share/folio/extensions/"
+for ext in extensions/*; do [ -f "$ext" ] && install -m 644 "$ext" "$stage/usr/share/folio/extensions/"; done
 install -m 644 EXTENSIONS.md "$stage/usr/share/doc/folio/"
-install -m 644 themes/* "$stage/usr/share/folio/themes/"
-install -m 644 README.md ULTRALITE.md "$stage/usr/share/doc/folio/"
+for theme in themes/*; do [ -f "$theme" ] && install -m 644 "$theme" "$stage/usr/share/folio/themes/"; done
+install -m 644 README.md ULTRALITE.md THIRD-PARTY-NOTICES.md "$stage/usr/share/doc/folio/"
 # Keep third-party license notices from the exact dependency checkouts.
 for dep in "$root/.deps/SDL" "$root/.deps/cui-lite"; do
+ found=0
  for license in "$dep"/LICENSE* "$dep"/COPYING*; do
   [ -f "$license" ] || continue
+  found=1
   install -m 644 "$license" "$stage/usr/share/doc/folio/$(basename "$dep")-$(basename "$license")"
  done
+ if [ "$found" -ne 1 ]; then
+  echo "Missing license text in dependency checkout: $dep" >&2; exit 1
+ fi
 done
 cat > "$work/debian/control" <<EOF
 Source: folio

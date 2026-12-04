@@ -1,8 +1,8 @@
-# Folio 2.5.3 implementation status
+# Folio 2.5.4 implementation status
 
 Date: 2026-12-04
 
-Folio 2.5.3 is a development snapshot, not a stable release. Feature names in
+Folio 2.5.4 is a development snapshot, not a stable release. Phase 6 hardening added third-party notices, stale-binary/license packaging checks, install/upgrade/remove testing, parser fuzz-smoke, and theme contrast tests; license, ARM, and real-hardware gates remain open. Feature names in
 the UI are not proof of completeness; this document distinguishes tested core
 behavior from GUI integration that has only been smoke-tested.
 

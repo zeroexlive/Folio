@@ -1,4 +1,4 @@
-# Folio 2.5.3 — development snapshot
+# Folio 2.5.4 — development snapshot
 
 Folio is a native C99/CMake code editor using CUI v1.5.0 and SDL2, with
 json-c, SQLite, libarchive, POSIX threads, optional libvterm, and external

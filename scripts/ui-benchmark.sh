@@ -48,6 +48,8 @@ rss=$(awk '/^VmRSS:/ {print $2}' "/proc/$folio_pid/status")
 pss=$(awk '/^Pss:/ {print $2}' "/proc/$folio_pid/smaps_rollup" 2>/dev/null || echo unknown)
 printf 'startup_window_ms=%s\nrss_kib=%s\npss_kib=%s\n' \
     "$((end_ms - start_ms))" "$rss" "$pss" | tee "$out/report.txt"
+printf '{"startup_window_ms":%s,"rss_kib":%s,"pss_kib":%s}\n' \
+    "$((end_ms - start_ms))" "$rss" "${pss:-0}" > "$out/report.json"
 
 if command -v import >/dev/null 2>&1; then
     DISPLAY="$display" import -window root "$out/editor-1440x900.png"
