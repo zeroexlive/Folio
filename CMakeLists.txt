@@ -12,6 +12,9 @@ option(FOLIO_SANITIZERS "Build Folio targets with ASan and UBSan" OFF)
 option(FOLIO_WARNINGS "Enable compiler warnings for Folio-owned targets" ON)
 option(FOLIO_REQUIRE_CLANGD "Fail configuration when clangd is unavailable" OFF)
 option(FOLIO_OFFLINE "Fail instead of downloading dependencies" OFF)
+option(FOLIO_ASSISTANT_HOST "Build optional read-only assistant helper" OFF)
+option(FOLIO_ASSISTANT_SECRET_SERVICE
+       "Use Secret Service credential references in assistant helper" ON)
 option(BUILD_TESTING "Build Folio tests" ON)
 
 set(FOLIO_CUI_DIR "" CACHE PATH "Local checkout of CUI v1.5.0")
@@ -66,6 +69,8 @@ add_library(folio-core STATIC
   session_store.c
   result_tag.c
   helper_protocol.c
+  assistant.c
+  assistant_client.c
 )
 folio_target_defaults(folio-core)
 target_link_libraries(folio-core PUBLIC
@@ -76,6 +81,38 @@ target_link_libraries(folio-core PUBLIC
 )
 if(UTIL_LIBRARY)
   target_link_libraries(folio-core PUBLIC ${UTIL_LIBRARY})
+endif()
+
+if(FOLIO_ASSISTANT_HOST)
+  pkg_check_modules(CURL REQUIRED IMPORTED_TARGET libcurl)
+  add_executable(folio-assistant-host
+    assistant_host.c
+    assistant.c
+    helper_protocol.c
+    core.c
+  )
+  folio_target_defaults(folio-assistant-host)
+  target_link_libraries(folio-assistant-host PRIVATE
+    PkgConfig::JSONC
+    PkgConfig::CURL
+    Threads::Threads
+  )
+  if(FOLIO_ASSISTANT_SECRET_SERVICE)
+    pkg_check_modules(LIBSECRET QUIET IMPORTED_TARGET libsecret-1)
+    if(LIBSECRET_FOUND)
+      target_compile_definitions(folio-assistant-host PRIVATE
+        FOLIO_HAVE_LIBSECRET=1)
+      target_link_libraries(folio-assistant-host PRIVATE
+        PkgConfig::LIBSECRET)
+    else()
+      message(WARNING
+        "libsecret-1 not found: Secret Service credential references "
+        "will be unavailable in folio-assistant-host")
+    endif()
+  endif()
+  include(GNUInstallDirs)
+  install(TARGETS folio-assistant-host
+          RUNTIME DESTINATION ${CMAKE_INSTALL_LIBEXECDIR}/folio)
 endif()
 
 if(NOT FOLIO_CORE_ONLY)
@@ -162,6 +199,7 @@ if(BUILD_TESTING)
   folio_add_test(folio-result-tag-test tests/test_result_tag.c result_tag)
   folio_add_test(folio-helper-protocol-test tests/test_helper_protocol.c
                  helper_protocol)
+  folio_add_test(folio-assistant-test tests/test_assistant.c assistant)
   find_package(Python3 COMPONENTS Interpreter QUIET)
   if(Python3_Interpreter_FOUND)
     add_test(NAME extension_manager
@@ -172,6 +210,13 @@ if(BUILD_TESTING)
       COMMAND ${Python3_EXECUTABLE}
               ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_phase5_protocol.py)
     set_tests_properties(phase5_protocol PROPERTIES TIMEOUT 30)
+    if(FOLIO_ASSISTANT_HOST)
+      add_test(NAME assistant_host
+        COMMAND ${Python3_EXECUTABLE}
+                ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_assistant_host.py
+                $<TARGET_FILE:folio-assistant-host>)
+      set_tests_properties(assistant_host PROPERTIES TIMEOUT 30)
+    endif()
   endif()
 
   find_program(FOLIO_CLANGD clangd)

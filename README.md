@@ -49,8 +49,10 @@ path. Set `FOLIO_OFFLINE=ON` to fail instead of downloading CUI/SDL.
 
 ## Current verification
 
-On 2026-12-04, the core sanitizer build, normal GUI build, and UltraLite
-build each passed **14/14 tests** in the verification environment. That
+On 2026-12-04, the core sanitizer and normal GUI builds each passed
+**18/18 tests**, and the UltraLite build passed **17/17 tests** (the
+assistant-helper integration test is excluded when the helper is not built)
+in the verification environment. That
 count excludes the optional `clangd_integration` test because `clangd` was
 not installed there; CI sets `FOLIO_REQUIRE_CLANGD=ON` for the sanitizer job.
 Both GUI profiles stayed running in Xvfb smoke tests. Interactive GUI
@@ -75,12 +77,21 @@ tokens, Markdown and saved-file diff, read-only hex/SQLite/archive/JSON/image
 previews, disk-usage reporting, tasks, an optional libvterm PTY terminal, and
 a small CommonJS extension API subset.
 
+Phase 5.1 adds an optional read-only assistant: one OpenAI-compatible
+provider profile, credential references (none, environment variable, or
+Secret Service item), explicit selection/file/diagnostics context manifest
+and exact preview, streaming, cancellation, usage, and structured errors.
+Networking and credential lookup live only in `folio-assistant-host`, built
+by `scripts/build.sh` or `-DFOLIO_ASSISTANT_HOST=ON`; the editor and
+UltraLite profile do not link libcurl or libsecret. No assistant tools or
+edit application are implemented.
+
 Not complete: Tree-sitter, ACP, full docking, graphical icon packs,
 caret-anchored LSP popups, full workspace rename, editable hex, disk treemap,
-remote workspaces, updater, VS Code extension compatibility, assistant
-providers, and real-time collaboration. See
-`docs/PHASE5-ASSISTANT-COLLABORATION.md` for the Phase 5 design baseline and
-`docs/PHASE5-DEPENDENCY-EVALUATION.md` for the Phase 5.0 spike results.
+remote workspaces, updater, VS Code extension compatibility, assistant edit
+proposals/tools, and real-time collaboration. See
+`docs/PHASE5-ASSISTANT-COLLABORATION.md` for the Phase 5 design and
+`docs/PHASE5-DEPENDENCY-EVALUATION.md` for dependency decisions.
 
 No project license file is present yet. A license must be chosen before
 public distribution.
