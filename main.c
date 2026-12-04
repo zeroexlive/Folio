@@ -924,7 +924,7 @@ static void graph_start(void){
  if(graph_job.pid)job_stop(&graph_job);
  if(git_info.pid)job_stop(&git_info);
  git_info_busy=false;
- char *args[]={"git","--no-pager","log","--topo-order","--all","--format=%H%x09%P%x09%s","-n","100",NULL};
+ char *args[]={"git","--no-pager","log","--topo-order","--all","--format=%H%x09%P%x09%an%x09%ar%x09%D%x09%s","-n","100",NULL};
  graph_open=true;graph_selected=-1;snprintf(graph_root,sizeof graph_root,"%s",root);graph_error[0]=0;memset(&git_graph,0,sizeof git_graph);
  folio_result_tag_begin(&graph_tag,++graph_generation,root);
  graph_busy=job_start(&graph_job,root,args)==0;
@@ -941,7 +941,7 @@ static void graph_tick(void){
   if(graph_job.exit_code||git_graph_parse(&git_graph,graph_job.output))snprintf(graph_error,sizeof graph_error,"Git log failed or graph exceeds lane limits");
  }
 }
-static void graph_paint(cui_ctx*ui,cui_rect r,void*u){int i=*(int*)u;GitNode*n=&git_graph.nodes[i];float base=r.x+12,step=14,y=r.y+r.h/2;unsigned colors[]={0x85b4f5,0xd8a38b,0xa6d698,0xc792ea,0xe8c85b};if(i==graph_selected)cui_draw_rect(ui,r,CUI_CORNERS(5),CUI_COLOR_HOVER);cui_push_clip(ui,r);for(int j=0;j<=i;j++){GitNode*q=&git_graph.nodes[j];for(int k=0;k<q->parent_count;k++){int end=q->parent_row[k];if(end<0)end=git_graph.count;if(i<j||i>end)continue;int lane=q->parent_lane[k];float x=base+lane*step; if(i==j){cui_draw_line(ui,(cui_vec2){base+q->lane*step,y},(cui_vec2){x,r.y+r.h},1.5f,CUI_RGB(colors[lane%5]));}else if(i==end)cui_draw_line(ui,(cui_vec2){x,r.y},(cui_vec2){base+n->lane*step,y},1.5f,CUI_RGB(colors[lane%5]));else cui_draw_line(ui,(cui_vec2){x,r.y},(cui_vec2){x,r.y+r.h},1.5f,CUI_RGB(colors[lane%5]));}}cui_draw_circle(ui,(cui_vec2){base+n->lane*step,y},3.5f,CUI_RGB(colors[n->lane%5]));char line[330];snprintf(line,sizeof line,"%.8s  %s",n->hash,n->subject);cui_draw_text(ui,CUI_FONT_MONO,12,(cui_vec2){base+git_graph.lanes*step+8,r.y+10},CUI_COLOR_FOREGROUND,line,(int)strlen(line));cui_pop_clip(ui);}
+static void graph_paint(cui_ctx*ui,cui_rect r,void*u){int i=*(int*)u;GitNode*n=&git_graph.nodes[i];float base=r.x+12,step=14,y=r.y+r.h/2;unsigned colors[]={0x85b4f5,0xd8a38b,0xa6d698,0xc792ea,0xe8c85b};if(i==graph_selected)cui_draw_rect(ui,r,CUI_CORNERS(10),CUI_TOKEN_COLOR(CUI_TOKEN_ACTIVE));cui_push_clip(ui,r);for(int j=0;j<=i;j++){GitNode*q=&git_graph.nodes[j];for(int k=0;k<q->parent_count;k++){int end=q->parent_row[k];if(end<0)end=git_graph.count;if(i<j||i>end)continue;int lane=q->parent_lane[k];float x=base+lane*step; if(i==j){cui_draw_line(ui,(cui_vec2){base+q->lane*step,y},(cui_vec2){x,r.y+r.h},1.5f,CUI_RGB(colors[lane%5]));}else if(i==end)cui_draw_line(ui,(cui_vec2){x,r.y},(cui_vec2){base+n->lane*step,y},1.5f,CUI_RGB(colors[lane%5]));else cui_draw_line(ui,(cui_vec2){x,r.y},(cui_vec2){x,r.y+r.h},1.5f,CUI_RGB(colors[lane%5]));}}cui_draw_circle(ui,(cui_vec2){base+n->lane*step,y},3.5f,CUI_RGB(colors[n->lane%5]));float tx=base+git_graph.lanes*step+10;if(n->refs[0]){cui_draw_rect(ui,(cui_rect){tx,r.y+8,86,20},CUI_CORNERS(10),CUI_COLOR_ACCENT);cui_draw_text(ui,CUI_FONT_MEDIUM,11,(cui_vec2){tx+8,r.y+12},CUI_COLOR_FOREGROUND,n->refs,(int)strlen(n->refs)>12?12:(int)strlen(n->refs));tx+=94;}cui_draw_text(ui,CUI_FONT_BODY,13,(cui_vec2){tx,r.y+9},CUI_COLOR_FOREGROUND,n->subject,(int)strlen(n->subject));char meta[160];snprintf(meta,sizeof meta,"%s  %s",n->author,n->relative);cui_draw_text(ui,CUI_FONT_BODY,11,(cui_vec2){r.x+r.w-190,r.y+11},CUI_COLOR_TEXT_SECONDARY,meta,(int)strlen(meta));cui_pop_clip(ui);}
 static bool ext_open,ext_picker;static char ext_path[PATH],ext_query[128],ext_tool[PATH],ext_id[128];
 static Job ext_job;static char ext_action[32];static bool ext_loaded;static char ext_command[256],ext_theme_file[PATH];static bool ext_trust;
 static void ext_request(const char *action,const char *arg){
@@ -1051,25 +1051,25 @@ static void git_workspace(cui_ctx*ui){
   static float left=.26f,ratio=.60f;
   cui_split(ui,"git-source-split",&left,.min_first=205,.min_second=420){
    cui_column(ui,.width=CUI_FILL,.height=CUI_FILL,.bg=CUI_COLOR_SURFACE_MUTED,.pad=12,.gap=8){
-    cui_heading(ui,"Repository",3);cui_text(ui,base(root),.font=CUI_FONT_MEDIUM);
+    cui_text(ui,base(root),.font=CUI_FONT_MEDIUM,.size=14);
     cui_input(ui,"git-inline-message",git_message,sizeof git_message,.placeholder="Commit message");
-    if(cui_button(ui,"Commit staged changes",.icon=CUI_ICON_CHECK,.variant=CUI_BUTTON_PRIMARY)&&git_message[0]&&!job.pid){char *args[]={"git","commit","-m",git_message,NULL};run_job(args,root);}
+    if(cui_button(ui,"Commit",.icon=CUI_ICON_CHECK,.variant=CUI_BUTTON_PRIMARY)&&git_message[0]&&!job.pid){char *args[]={"git","commit","-m",git_message,NULL};run_job(args,root);}
     cui_row(ui,.gap=4){if(cui_button(ui,"Stage file",.icon=CUI_ICON_PLUS))git_file(true);if(cui_button(ui,"Unstage",.icon=CUI_ICON_UNDO_2))git_file(false);}
     cui_heading(ui,"Branches",3);if(cui_button(ui,"New branch",.icon=CUI_ICON_GIT_BRANCH))git_branch_open=true;
     cui_scroll(ui,.id="branch-list",.gap=3){cui_text(ui,git_panel_branches_text(),.font=CUI_FONT_MONO,.size=12);}
-    cui_heading(ui,"Changed files",3);cui_scroll(ui,.id="changed-files",.gap=3){cui_text(ui,git_panel_status_text(),.font=CUI_FONT_MONO,.size=12);}
-    cui_heading(ui,"Team / remote",3);cui_row(ui,.gap=4){if(cui_button(ui,"Fetch",.icon=CUI_ICON_DOWNLOAD))team_git(0);if(cui_button(ui,"Pull",.icon=CUI_ICON_ARROW_DOWN))team_git(1);if(cui_button(ui,"Push",.icon=CUI_ICON_UPLOAD))team_git(2);}
+    cui_heading(ui,"Changed Files",3);cui_scroll(ui,.id="changed-files",.gap=3){cui_text(ui,git_panel_status_text(),.font=CUI_FONT_MONO,.size=12);}
+    cui_heading(ui,"Repositories",3);cui_row(ui,.gap=4){if(cui_button(ui,"Fetch",.icon=CUI_ICON_DOWNLOAD))team_git(0);if(cui_button(ui,"Pull",.icon=CUI_ICON_ARROW_DOWN))team_git(1);if(cui_button(ui,"Push",.icon=CUI_ICON_UPLOAD))team_git(2);}
     if(cui_button(ui,"Remotes",.icon=CUI_ICON_GIT_BRANCH))team_git(3);
     if(job.pid)cui_secondary(ui,"Git operation running...");else if(job.len)cui_secondary(ui,job.exit_code?"Last command failed":"Last command finished");
     if(cui_button(ui,"Command output",.icon=CUI_ICON_TERMINAL)){graph_open=false;output_panel=true;}
    }
    cui_split_next(ui);
    cui_split(ui,"git-detail-split",&ratio,.min_first=220,.min_second=180){
-    cui_column(ui,.height=CUI_FILL,.width=CUI_FILL,.pad=10,.gap=8){cui_heading(ui,"Commit Graph",2);cui_textf(ui,"History / %d commits",git_graph.count);
-     if(graph_busy)cui_secondary(ui,"Reading commit history...");else if(graph_error[0])cui_secondary(ui,graph_error);else cui_scroll(ui,.id="graph-scroll",.gap=0){for(int i=0;i<git_graph.count;i++){cui_push_id_int(ui,i);cui_canvas_result rr=cui_canvas(ui,"graph-row",CUI_FILL,CUI_PX(38),graph_paint,&i,sizeof i);if(rr.clicked&&!git_info_busy){graph_selected=i;git_detail(git_graph.nodes[i].hash);}cui_pop_id(ui);}}
+    cui_column(ui,.height=CUI_FILL,.width=CUI_FILL,.pad=12,.gap=8){cui_row(ui,.gap=8){cui_column(ui,.gap=2){cui_heading(ui,"Commit Graph",2);cui_secondary(ui,"History, branches, and merges");}cui_spacer(ui);cui_text(ui,"Graph",.font=CUI_FONT_MEDIUM);cui_text(ui,"List",.color=CUI_COLOR_TEXT_SECONDARY);}static char graph_query[96];cui_search(ui,"graph-query",graph_query,sizeof graph_query,.placeholder="Search commits...");cui_textf(ui,"%d commits",git_graph.count);
+     if(graph_busy)cui_secondary(ui,"Reading commit history...");else if(graph_error[0])cui_secondary(ui,graph_error);else cui_scroll(ui,.id="graph-scroll",.gap=0){for(int i=0;i<git_graph.count;i++){if(graph_query[0]&&!strstr(git_graph.nodes[i].subject,graph_query)&&!strstr(git_graph.nodes[i].author,graph_query)&&!strstr(git_graph.nodes[i].hash,graph_query))continue;cui_push_id_int(ui,i);cui_canvas_result rr=cui_canvas(ui,"graph-row",CUI_FILL,CUI_PX(48),graph_paint,&i,sizeof i);if(rr.clicked&&!git_info_busy){graph_selected=i;git_detail(git_graph.nodes[i].hash);}cui_pop_id(ui);}}
     }
     cui_split_next(ui);
-    cui_column(ui,.height=CUI_FILL,.width=CUI_FILL,.bg=CUI_COLOR_SURFACE_MUTED,.pad=12,.gap=10){cui_heading(ui,"Commit details",3);if(git_info_busy)cui_secondary(ui,"Reading commit...");else if(graph_selected>=0&&graph_selected<git_graph.count){cui_text(ui,git_graph.nodes[graph_selected].subject,.font=CUI_FONT_MEDIUM);cui_scroll(ui,.id="commit-details",.gap=4){if(git_detail_current())git_colored_patch(ui,git_info.output);else cui_secondary(ui,"Reading commit...");}}else cui_secondary(ui,"Select a commit to inspect its author, changes and patch.");}
+    cui_column(ui,.height=CUI_FILL,.width=CUI_FILL,.bg=CUI_COLOR_SURFACE_MUTED,.pad=12,.gap=10){cui_heading(ui,"Commit Details",3);if(git_info_busy)cui_secondary(ui,"Reading commit...");else if(graph_selected>=0&&graph_selected<git_graph.count){cui_text(ui,git_graph.nodes[graph_selected].subject,.font=CUI_FONT_MEDIUM,.size=15);cui_textf(ui,"%.8s  %s",git_graph.nodes[graph_selected].hash,git_graph.nodes[graph_selected].refs);cui_textf(ui,"%s  %s",git_graph.nodes[graph_selected].author,git_graph.nodes[graph_selected].relative);cui_scroll(ui,.id="commit-details",.gap=4){if(git_detail_current())git_colored_patch(ui,git_info.output);else cui_secondary(ui,"Reading commit...");}}else cui_secondary(ui,"Select a commit to inspect its author, changes and patch.");}
    }
   }
  }
