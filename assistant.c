@@ -1466,12 +1466,13 @@ int folio_assistant_edit_proposal_parse(const char *json, size_t len,
     size_t i;
     size_t total_text = 0;
 
+    if (proposal)
+        memset(proposal, 0, sizeof *proposal);
     if (!json || !proposal || len == 0 ||
         len > FOLIO_ASSISTANT_MAX_OUTPUT_BYTES) {
         set_error(error, error_cap, "Assistant edit proposal is malformed");
         return -1;
     }
-    memset(proposal, 0, sizeof *proposal);
     tokener = json_tokener_new();
     if (!tokener)
         return -1;

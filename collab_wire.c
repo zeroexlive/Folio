@@ -321,7 +321,12 @@ int folio_collab_presence_from_json(const char *json, size_t len,
     const char *id;
     if (!json || !len || len > 65536 || !presence) return -1;
     memset(presence, 0, sizeof *presence);
-    root = json_tokener_parse(json);
+    {
+        json_tokener *tokener = json_tokener_new();
+        if (!tokener) return -1;
+        root = json_tokener_parse_ex(tokener, json, (int)len);
+        json_tokener_free(tokener);
+    }
     if (!root || !json_object_is_type(root, json_type_object) ||
         !json_object_object_get_ex(root, "version", &version) ||
         json_object_get_int(version) != 1 ||

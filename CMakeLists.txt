@@ -11,6 +11,7 @@ option(FOLIO_ULTRALITE_PRIVATE_SDL
 option(FOLIO_SANITIZERS "Build Folio targets with ASan and UBSan" OFF)
 option(FOLIO_WARNINGS "Enable compiler warnings for Folio-owned targets" ON)
 option(FOLIO_REQUIRE_CLANGD "Fail configuration when clangd is unavailable" OFF)
+option(FOLIO_FUZZERS "Build libFuzzer coverage-guided parser fuzz targets (Clang only)" OFF)
 option(FOLIO_OFFLINE "Fail instead of downloading dependencies" OFF)
 option(FOLIO_ASSISTANT_HOST "Build optional read-only assistant helper" OFF)
 option(FOLIO_ASSISTANT_SECRET_SERVICE
@@ -51,7 +52,7 @@ function(folio_target_defaults target)
   endif()
 endfunction()
 
-add_library(folio-core STATIC
+set(FOLIO_CORE_SOURCES
   core.c
   editing.c
   theme.c
@@ -77,6 +78,7 @@ add_library(folio-core STATIC
   collab_wire.c
   collab_client.c
 )
+add_library(folio-core STATIC ${FOLIO_CORE_SOURCES})
 folio_target_defaults(folio-core)
 target_link_libraries(folio-core PUBLIC
   PkgConfig::JSONC
@@ -86,6 +88,47 @@ target_link_libraries(folio-core PUBLIC
 )
 if(UTIL_LIBRARY)
   target_link_libraries(folio-core PUBLIC ${UTIL_LIBRARY})
+endif()
+
+if(FOLIO_FUZZERS)
+  if(NOT CMAKE_C_COMPILER_ID MATCHES "Clang")
+    message(FATAL_ERROR
+      "FOLIO_FUZZERS requires Clang with libFuzzer "
+      "(configure with -DCMAKE_C_COMPILER=clang)")
+  endif()
+  # Instrument a separate copy of the core so normal targets in the same
+  # build tree are not coverage-instrumented.
+  add_library(folio-core-fuzz STATIC ${FOLIO_CORE_SOURCES})
+  target_compile_options(folio-core-fuzz PRIVATE
+    -Wall -Wextra
+    -fsanitize=fuzzer-no-link,address,undefined
+    -fno-omit-frame-pointer)
+  target_link_libraries(folio-core-fuzz PUBLIC
+    PkgConfig::JSONC
+    Threads::Threads
+    PkgConfig::SQLITE
+    PkgConfig::ARCHIVE
+  )
+  if(UTIL_LIBRARY)
+    target_link_libraries(folio-core-fuzz PUBLIC ${UTIL_LIBRARY})
+  endif()
+  function(folio_add_fuzzer target selector)
+    add_executable(${target} tests/fuzz/fuzz_parsers.c)
+    target_compile_definitions(${target} PRIVATE
+      FOLIO_FUZZ_TARGET=${selector})
+    target_compile_options(${target} PRIVATE
+      -Wall -Wextra
+      -fsanitize=fuzzer-no-link,address,undefined
+      -fno-omit-frame-pointer)
+    target_link_options(${target} PRIVATE
+      -fsanitize=fuzzer,address,undefined)
+    target_link_libraries(${target} PRIVATE folio-core-fuzz)
+  endfunction()
+  folio_add_fuzzer(folio-fuzz-helper 1)
+  folio_add_fuzzer(folio-fuzz-collab-batch 2)
+  folio_add_fuzzer(folio-fuzz-collab-presence 3)
+  folio_add_fuzzer(folio-fuzz-assistant-proposal 4)
+  folio_add_fuzzer(folio-fuzz-assistant-sse 5)
 endif()
 
 if(FOLIO_ASSISTANT_HOST)

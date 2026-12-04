@@ -2,12 +2,25 @@
 
 Date: 2026-12-04
 
-Folio 2.5.4 is a development snapshot, not a stable release. Phase 6 hardening added third-party notices, stale-binary/license packaging checks, install/upgrade/remove testing, parser fuzz-smoke, and theme contrast tests; license, ARM, and real-hardware gates remain open. Feature names in
+Folio 2.5.4 is a development snapshot, not a stable release. Phase 6 hardening added third-party notices, stale-binary/license packaging checks, install/upgrade/remove testing, parser fuzz-smoke, and theme contrast tests; coverage-guided libFuzzer
+targets and real clangd integration were verified on 2026-12-04;
+license, ARM, and real-hardware gates remain open. Feature names in
 the UI are not proof of completeness; this document distinguishes tested core
 behavior from GUI integration that has only been smoke-tested.
 
 ## Verified
 
+- Coverage-guided libFuzzer targets for the helper, collaboration
+  batch/presence/base64, assistant proposal, and assistant SSE parsers
+  (`docs/FUZZING.md`), each run 15 seconds under ASan/UBSan on
+  2026-12-04 with no crashes after fixing the two defects below.
+  Fuzzing found and fixed a length-ignoring presence JSON parse
+  (heap-buffer-overflow on non-NUL-terminated input) and an assistant
+  proposal parse that left its output uninitialized on empty input.
+- Real `clangd` 20.1.2 integration passed on 2026-12-04 (initialize,
+  definition, hover, completion, semantic tokens, diagnostics,
+  multi-document sync, buffer growth). It exposed and fixed an LSP
+  `Content-Length` validation bug that rejected every server message.
 - Core-only ASan/UBSan build with assistant helper: 18/18 tests passed,
   excluding optional `clangd_integration` when `clangd` is absent.
 - Normal SDL2/CUI GUI build with assistant helper: compiled, 18/18 tests
