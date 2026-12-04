@@ -64,3 +64,5 @@ See `docs/AUDIT.md` for the detailed P0 audit and `docs/UI-ROADMAP.md` for
 the phased reference-UI plan. Phase 1 establishes the reference design tokens,
 title bar, activity rail, sidebar minimum, command search, and status bar
 geometry, plus `scripts/ui-benchmark.sh` for deterministic shell measurement.
+Phase 2 aligns Explorer rows/header/root, editor tabs/breadcrumb, minimap
+width, default two-space indentation, and the 1440x900 reference window.
