@@ -26,6 +26,7 @@
 #include "result_tag.h"
 #include "assistant.h"
 #include "assistant_client.h"
+#include "collab_client.h"
 static IconTheme file_icons;
 static bool icons_picker, image_picker, image_open;
 static char image_path[4096];
@@ -606,6 +607,213 @@ static void assistant_settings(cui_ctx*ui){
     if(folio_assistant_client_active(&assistant_client)||assistant_client.status[0])cui_secondary(ui,assistant_client.status);
     if(assistant_settings_status[0])cui_secondary(ui,assistant_settings_status);
     cui_secondary(ui,"Profile test uses the provider /models endpoint. Edit proposals require review and are never saved automatically. No assistant tools, workspace indexing, or transcript history.");
+}
+/* Collaboration UI state. Networking, encryption, and CRDT replicas live in
+ * folio-collab-host; this code only maps one explicitly shared document to a
+ * local buffer and never saves, commits, or pushes automatically. */
+static FolioCollabClient collab_client;
+static char collab_helper_path[PATH];
+static bool collab_open;
+static char collab_display_name[65] = "Folio user";
+static char collab_relay_url[256] = "ws://127.0.0.1:8765";
+static char collab_join_code[1024];
+static char collab_invite_code[1024];
+static char collab_room_key[64];
+static int collab_mapped_doc;
+static char collab_mapped_id[129];
+static unsigned long collab_last_sent_generation;
+static int collab_pending_join_doc;
+static unsigned long long collab_last_presence_ms;
+static char collab_status[256];
+
+static bool collab_random_bytes(unsigned char *out, size_t len){
+    int fd=open("/dev/urandom",O_RDONLY);size_t done=0;
+    if(fd<0)return false;
+    while(done<len){ssize_t n=read(fd,out+done,len-done);if(n<=0){close(fd);return false;}done+=(size_t)n;}
+    close(fd);return true;
+}
+static bool collab_random_hex(char *out,size_t cap,size_t bytes){
+    static const char hex[]="0123456789abcdef";unsigned char buffer[32];
+    if(bytes>sizeof buffer||cap<bytes*2+1||!collab_random_bytes(buffer,bytes))return false;
+    for(size_t i=0;i<bytes;i++){out[i*2]=hex[buffer[i]>>4];out[i*2+1]=hex[buffer[i]&15];}
+    out[bytes*2]=0;return true;
+}
+static bool collab_base64(const unsigned char *data,size_t len,char *out,size_t cap,bool url){
+    static const char standard[]="ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    static const char urlsafe[]="ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
+    const char *table=url?urlsafe:standard;size_t pos=0;
+    if(cap<((len+2)/3)*4+1)return false;
+    for(size_t i=0;i<len;i+=3){unsigned v=(unsigned)data[i]<<16;int remain=(int)(len-i);if(remain>1)v|=(unsigned)data[i+1]<<8;if(remain>2)v|=data[i+2];out[pos++]=table[(v>>18)&63];out[pos++]=table[(v>>12)&63];out[pos++]=remain>1?table[(v>>6)&63]:'=';out[pos++]=remain>2?table[v&63]:'=';}
+    out[pos]=0;return true;
+}
+static void collab_refresh_helper(void){
+    if(folio_collab_helper_path(collab_helper_path,sizeof collab_helper_path))collab_helper_path[0]=0;
+}
+static bool collab_available(void){return collab_helper_path[0]!=0;}
+static void collab_init(void){
+    const char *user=getenv("USER");
+    folio_collab_client_init(&collab_client);
+    if(user&&user[0])snprintf(collab_display_name,sizeof collab_display_name,"%s",user);
+    collab_refresh_helper();
+}
+static Doc *collab_doc_by_id(int id){
+    for(int i=0;i<a.n;i++)if(a.d[i].id==id)return &a.d[i];
+    return NULL;
+}
+static void collab_apply_remote(const char *text){
+    Doc*d=collab_doc_by_id(collab_mapped_doc);size_t old_len,new_len,prefix=0,suffix=0;
+    if(!d||!text)return;
+    if(d->external){snprintf(collab_status,sizeof collab_status,"Sync paused: mapped file changed on disk");return;}
+    if(!strcmp(d->code,text)){collab_last_sent_generation=d->generation;return;}
+    if(strlen(text)>=CAP){snprintf(collab_status,sizeof collab_status,"Remote document exceeds Folio capacity");return;}
+    old_len=strlen(d->code);new_len=strlen(text);
+    while(prefix<old_len&&prefix<new_len&&d->code[prefix]==text[prefix])prefix++;
+    while(suffix<old_len-prefix&&suffix<new_len-prefix&&d->code[old_len-suffix-1]==text[new_len-suffix-1])suffix++;
+    memcpy(edit_backup,d->code,old_len+1);backup_id=d->id;backup_dirty=d->dirty;
+    strcpy(d->code,text);d->dirty=true;d->generation++;d->revision++;
+    if((size_t)d->cursor>prefix&&suffix&& (size_t)d->cursor>=old_len-suffix)d->cursor=(int)(new_len-suffix+(size_t)d->cursor-(old_len-suffix));
+    else if((size_t)d->cursor>new_len)d->cursor=(int)new_len;
+    collab_last_sent_generation=d->generation;last_edit_ms=monotonic_ms();
+    status("Collaboration update applied to buffer; not saved");
+}
+static void collab_tick(void){
+    if(!collab_client.active)return;
+    folio_collab_client_poll(&collab_client);
+    for(size_t i=0;i<collab_client.event_count;i++){
+        FolioCollabClientEvent*e=&collab_client.events[i];
+        if(e->kind==FOLIO_COLLAB_EVENT_DOCUMENT&&collab_pending_join_doc&&!collab_mapped_id[0]){
+            collab_mapped_doc=collab_pending_join_doc;collab_pending_join_doc=0;
+            snprintf(collab_mapped_id,sizeof collab_mapped_id,"%s",e->doc_id);
+            folio_collab_client_map(&collab_client,collab_mapped_id);
+        }else if(e->kind==FOLIO_COLLAB_EVENT_REMOTE_TEXT&&!strcmp(e->doc_id,collab_mapped_id)){
+            collab_apply_remote(e->text);
+        }else if(e->kind==FOLIO_COLLAB_EVENT_ERROR){
+            snprintf(collab_status,sizeof collab_status,"%s",e->message);
+        }
+    }
+    folio_collab_client_clear_events(&collab_client);
+    Doc*d=collab_doc_by_id(collab_mapped_doc);
+    if(d&&collab_mapped_id[0]&&strcmp(collab_client.role,"viewer")&&d->generation!=collab_last_sent_generation){
+        if(strlen(d->code)>256*1024){snprintf(collab_status,sizeof collab_status,"Shared document exceeds 256 KiB prototype limit");}
+        else if(!folio_collab_client_local_edit(&collab_client,collab_mapped_id,d->code))collab_last_sent_generation=d->generation;
+    }
+    unsigned long long now=monotonic_ms();
+    if(d&&collab_mapped_id[0]&&now-collab_last_presence_ms>=500){
+        size_t cursor=(size_t)clamp(d->cursor,0,(int)strlen(d->code));
+        size_t start=cursor,end=cursor;
+        if(assistant_selection_doc==d->id&&assistant_selection_generation==d->generation){start=assistant_selection_start;end=assistant_selection_end;}
+        folio_collab_client_presence(&collab_client,collab_mapped_id,cursor,start,end,now-last_edit_ms<2000);
+        collab_last_presence_ms=now;
+    }
+}
+static bool collab_share_current(void){
+    Doc*d=current();char random[33];
+    if(!d||!collab_client.active){status("Open a document and join a room first");return false;}
+    if(strlen(d->code)>256*1024){status("Shared document exceeds 256 KiB prototype limit");return false;}
+    if(!collab_random_hex(random,sizeof random,16))return false;
+    snprintf(collab_mapped_id,sizeof collab_mapped_id,"doc-%s",random);
+    collab_mapped_doc=d->id;collab_last_sent_generation=d->generation;
+    if(folio_collab_client_share(&collab_client,collab_mapped_id,assistant_attachment_path(d),d->code)){status("Could not share current document");return false;}
+    snprintf(collab_status,sizeof collab_status,"Sharing %s",assistant_attachment_path(d));
+    return true;
+}
+static void collab_create_room(void){
+    Doc*d=current();char room[33],auth[65];unsigned char key[32];
+    collab_refresh_helper();
+    if(!collab_available()){status("Collaboration helper is not installed");return;}
+    if(!d){status("Open a document to share first");return;}
+    if(collab_client.active){status("Leave the current room first");return;}
+    if(!collab_random_hex(room,sizeof room,16)||!collab_random_hex(auth,sizeof auth,32)||!collab_random_bytes(key,sizeof key)||!collab_base64(key,sizeof key,collab_room_key,sizeof collab_room_key,false)){status("Could not generate room credentials");return;}
+    if(folio_collab_client_start(&collab_client,collab_helper_path,collab_relay_url,room,collab_display_name,"owner",auth,collab_room_key)){snprintf(collab_status,sizeof collab_status,"%s",collab_client.error);return;}
+    collab_invite_code[0]=0;
+    collab_share_current();
+}
+static bool collab_query_value(const char *query,const char *name,char *out,size_t cap){
+    size_t name_len=strlen(name);const char*p=query;
+    while(p&&*p){const char*amp=strchr(p,'&');size_t len=amp?(size_t)(amp-p):strlen(p);if(len>name_len&&p[name_len]=='='&&!strncmp(p,name,name_len)){size_t value_len=len-name_len-1;if(value_len>=cap)return false;memcpy(out,p+name_len+1,value_len);out[value_len]=0;return true;}p=amp?amp+1:NULL;}
+    return false;
+}
+static void collab_join_room(void){
+    Doc*d=current();char code[1024],*query,*slash,room[129],role[16],auth[129],key[64],relay[256];
+    collab_refresh_helper();
+    if(!collab_available()){status("Collaboration helper is not installed");return;}
+    if(!d){status("Open a document to map to the shared document");return;}
+    if(collab_client.active){status("Leave the current room first");return;}
+    snprintf(code,sizeof code,"%s",collab_join_code);
+    if(strncmp(code,"folio-collab://",15)){status("Invalid collaboration invite code");return;}
+    query=strchr(code,'?');slash=strchr(code+15,'/');
+    if(!query||!slash||slash>query||slash==code+15||query==slash+1){status("Invalid collaboration invite code");return;}
+    if((size_t)(slash-(code+15))>=sizeof relay||(size_t)(query-slash-1)>=sizeof room){status("Invalid collaboration invite code");return;}
+    memcpy(relay,code+15,(size_t)(slash-(code+15)));relay[slash-(code+15)]=0;
+    memcpy(room,slash+1,(size_t)(query-slash-1));room[query-slash-1]=0;
+    if(!collab_query_value(query+1,"role",role,sizeof role)||!collab_query_value(query+1,"auth",auth,sizeof auth)||!collab_query_value(query+1,"key",key,sizeof key)){status("Invalid collaboration invite code");return;}
+    for(char*p=key;*p;p++){if(*p=='-')*p='+';else if(*p=='_')*p='/';}
+    while(strlen(key)%4){size_t len=strlen(key);if(len+1>=sizeof key){status("Invalid collaboration invite key");return;}key[len]='=';key[len+1]=0;}
+    snprintf(collab_relay_url,sizeof collab_relay_url,"ws://%s",relay);
+    snprintf(collab_room_key,sizeof collab_room_key,"%s",key);
+    collab_pending_join_doc=d->id;collab_mapped_doc=0;collab_mapped_id[0]=0;
+    if(folio_collab_client_start(&collab_client,collab_helper_path,collab_relay_url,room,collab_display_name,role,auth,key)){snprintf(collab_status,sizeof collab_status,"%s",collab_client.error);collab_pending_join_doc=0;}
+}
+static void collab_make_invite(const char *role){
+    char auth[65],key_url[64];unsigned char key[32];const char*host=collab_relay_url;
+    if(!collab_client.active||strcmp(collab_client.role,"owner"))return;
+    if(!collab_random_hex(auth,sizeof auth,32)){status("Could not generate invite");return;}
+    /* Re-encode the room key URL-safely by decoding the stored standard
+     * base64 through a tiny local conversion of +, /, and padding. */
+    snprintf(key_url,sizeof key_url,"%s",collab_room_key);
+    for(char*p=key_url;*p;p++){if(*p=='+')*p='-';else if(*p=='/')*p='_';else if(*p=='=')*p=0;}
+    (void)key;
+    if(strncmp(host,"ws://",5)==0)host+=5;
+    if(folio_collab_client_register_invite(&collab_client,role,auth)){status("Could not register invite");return;}
+    snprintf(collab_invite_code,sizeof collab_invite_code,"folio-collab://%s/%s?role=%s&auth=%s&key=%s",host,collab_client.room_id,role,auth,key_url);
+    snprintf(collab_status,sizeof collab_status,"%s invite created; treat the code as a secret",role);
+}
+static void collab_leave(void){
+    folio_collab_client_close(&collab_client);
+    collab_mapped_doc=0;collab_mapped_id[0]=0;collab_pending_join_doc=0;collab_invite_code[0]=0;
+    snprintf(collab_status,sizeof collab_status,"Left collaboration room");
+}
+static void collab_panel(cui_ctx*ui){
+    cui_column(ui,.width=CUI_FILL,.height=CUI_FILL,.bg=CUI_COLOR_SURFACE_MUTED,.pad=14,.gap=10){
+        cui_row(ui,.gap=8){cui_heading(ui,"Collaboration",2);cui_spacer(ui);if(cui_button(ui,"Close",.icon=CUI_ICON_X,.variant=CUI_BUTTON_GHOST))collab_open=false;}
+        cui_secondary(ui,"Local prototype: loopback relay only, encrypted document/presence payloads, trusted relay metadata. Remote edits mark buffers dirty and never save automatically.");
+        if(!collab_available())cui_text(ui,"Helper not installed. Build with FOLIO_COLLAB_HOST=ON.",.color=CUI_RGB(0xef7777));
+        else cui_textf(ui,"Helper: %s",collab_helper_path);
+        cui_text(ui,"Display name");cui_input(ui,"collab-name",collab_display_name,sizeof collab_display_name,.placeholder="Display name");
+        cui_text(ui,"Local relay");cui_input(ui,"collab-relay",collab_relay_url,sizeof collab_relay_url,.placeholder="ws://127.0.0.1:8765");
+        if(!collab_client.active){
+            if(cui_button(ui,"Create room and share current document",.icon=CUI_ICON_USERS,.variant=CUI_BUTTON_PRIMARY))collab_create_room();
+            cui_text(ui,"Invite code");cui_textarea(ui,"collab-join-code",collab_join_code,sizeof collab_join_code,.placeholder="folio-collab://127.0.0.1:8765/...",.height=72);
+            cui_secondary(ui,"Joining maps the first shared document onto the current buffer and replaces its contents when the snapshot arrives.");
+            if(cui_button(ui,"Join room",.icon=CUI_ICON_CHECK))collab_join_room();
+        }else{
+            cui_textf(ui,"Room %s  /  %s  /  %s",collab_client.room_id,collab_client.role,collab_client.state);
+            cui_textf(ui,"Offline queue: %lld",collab_client.queued);
+            if(collab_mapped_id[0]){Doc*d=collab_doc_by_id(collab_mapped_doc);cui_textf(ui,"Mapped: %s",d?d->name:"closed document");}
+            cui_text(ui,"Participants",.font=CUI_FONT_MEDIUM);
+            for(size_t i=0;i<collab_client.peer_count;i++){
+                FolioCollabClientPeer*p=&collab_client.peers[i];
+                cui_textf(ui,"%c%c  %s  (%s)%s",p->display_name[0]?p->display_name[0]:'?',p->display_name[1]?p->display_name[1]:' ',p->display_name,p->role,p->doc_id[0]?"  cursor ":"");
+                if(p->doc_id[0])cui_secondary(ui,p->typing?"typing":"present");
+            }
+            if(!strcmp(collab_client.role,"owner")){
+                cui_row(ui,.gap=8){
+                    if(cui_button(ui,"Editor invite"))collab_make_invite("editor");
+                    if(cui_button(ui,"Viewer invite"))collab_make_invite("viewer");
+                }
+                if(collab_invite_code[0])cui_textarea(ui,"collab-invite-code",collab_invite_code,sizeof collab_invite_code,.height=72);
+            }
+            cui_row(ui,.gap=8){
+                if(strcmp(collab_client.role,"viewer")&&cui_button(ui,"Share current document"))collab_share_current();
+                if(!strcmp(collab_client.state,"offline")){if(cui_button(ui,"Reconnect"))folio_collab_client_reconnect(&collab_client);}
+                else if(cui_button(ui,"Pause sync"))folio_collab_client_disconnect(&collab_client);
+                if(cui_button(ui,"Leave",.variant=CUI_BUTTON_DANGER))collab_leave();
+            }
+            if(!strcmp(collab_client.role,"viewer"))cui_secondary(ui,"Viewer role: the mapped document is read-only in the classic editor and the relay rejects updates.");
+        }
+        if(collab_client.error[0])cui_text(ui,collab_client.error,.color=CUI_RGB(0xef7777));
+        if(collab_status[0])cui_secondary(ui,collab_status);
+    }
 }
 static Doc *newdoc(void){if(a.n==MAX){status("Tab limit reached");return NULL;} Doc *d=&a.d[a.n];memset(d,0,sizeof *d);d->code=malloc(CAP);if(!d->code){status("Out of memory");return NULL;}d->code[0]=0;d->id=++a.serial;snprintf(d->name,sizeof d->name,"Untitled-%d.c",d->id);a.active=a.n++;return d;}
 static int detect(Doc*d){const char*e=strrchr(d->name,'.');if(!e)return 20;
@@ -1208,7 +1416,7 @@ static void editor(cui_ctx*ui,int*line,int*col){
  cui_column(ui,.width=CUI_FILL,.height=CUI_FILL,.gap=0){
  if(a.n){cui_doc_tab tabs[MAX];char labels[MAX][160];for(int i=0;i<a.n;i++){snprintf(labels[i],sizeof labels[i],"%.120s##%d",a.d[i].name,a.d[i].id);const char *ext=strrchr(a.d[i].name,'.');const char *icon=ext&&(!strcasecmp(ext,".json"))?CUI_ICON_LIST:ext&&(!strcasecmp(ext,".md")||!strcasecmp(ext,".txt"))?CUI_ICON_FILE_TEXT:CUI_ICON_CODE;tabs[i]=(cui_doc_tab){labels[i],icon,a.d[i].path,a.d[i].dirty};}cui_doc_tabs_result tr=cui_doc_tabs(ui,"documents",tabs,a.n,&a.active,.no_reorder=true);if(tr.close>=0&&tr.close<a.n){a.active=tr.close;request_close();}}
  Doc*d=current();if(d){const char *crumb=d->path[0]?d->path:d->name;size_t root_len=strlen(root);if(d->path[0]&&!strncmp(d->path,root,root_len)&&d->path[root_len]=='/')crumb=d->path+root_len+1;cui_row(ui,.pad_x=14,.pad_y=5,.gap=8){cui_text(ui,crumb,.size=12,.color=CUI_COLOR_TEXT_MUTED,.nowrap=true,.width=CUI_FILL);if(d->external)cui_text(ui,"Changed on disk",.size=12,.color=CUI_COLOR_ACCENT);if(cui_button(ui,names[mode(d)],.size=CUI_SIZE_SM,.variant=CUI_BUTTON_GHOST))palette=true;}
- cui_row(ui,.width=CUI_FILL,.height=CUI_FILL,.gap=0){cui_column(ui,.width=CUI_FILL,.height=CUI_FILL){cui_push_id_int(ui,d->id);cui_push_id_int(ui,d->revision);AdvView*v=advanced_mode?advanced_get(d):NULL;if(v){if(select_pending){adv_select_next(&v->model);select_pending=false;}if(goto_line>0){advanced_ui_goto(v,(size_t)(goto_line-1),0);goto_line=0;}if(find_pending){advanced_ui_find(v,search);find_pending=false;}int count=0;cui_text_mark*marks=doc_marks(d,&count);advanced_ui_draw(ui,v,font_size,indent,theme.syntax,marks,count,semantic_spans,(semantic_enabled&&semantic_doc==d->id&&semantic_generation==d->generation&&semantic_epoch==d->lsp_epoch)?semantic_count:0);d->cursor=(int)v->model.cursors[0].pos;assistant_selection_doc=d->id;assistant_selection_start=v->model.cursors[0].anchor<v->model.cursors[0].pos?v->model.cursors[0].anchor:v->model.cursors[0].pos;assistant_selection_end=v->model.cursors[0].anchor>v->model.cursors[0].pos?v->model.cursors[0].anchor:v->model.cursors[0].pos;assistant_selection_generation=d->generation;*line=(int)adv_line(&v->model,v->model.cursors[0].pos)+1;*col=(int)adv_column(&v->model,v->model.cursors[0].pos,indent)+1;total=(int)v->model.line_count;}else{if(select_pending){size_t lo,hi;if(edit_word(d->code,(size_t)d->cursor,&lo,&hi))cui_code_editor_select(ui,"editor",(int)lo,(int)hi);select_pending=false;}if(goto_line>0){cui_code_editor_goto(ui,"editor",goto_line,1);goto_line=0;}if(find_pending){cui_code_editor_find(ui,"editor",search);find_pending=false;}double editor_start=perf_profile?perf_now():0; int mark_count=0;cui_text_mark*marks=doc_marks(d,&mark_count);cui_code_editor_result r=cui_code_editor(ui,"editor",d->code,CAP,.lang=lang(d),.height=-1,.tab_size=indent,.size=font_size,.marks=marks,.mark_count=mark_count);if(perf_profile)perf_editor_ms+=perf_now()-editor_start;if(r.changed){last_edit_ms=monotonic_ms();d->dirty=true;d->generation++;last_edit_ms=monotonic_ms();if(backup_id==d->id)backup_id=0;}d->cursor=r.cursor;assistant_selection_doc=d->id;assistant_selection_start=(size_t)(r.anchor<r.cursor?r.anchor:r.cursor);assistant_selection_end=(size_t)(r.anchor>r.cursor?r.anchor:r.cursor);assistant_selection_generation=d->generation;if(r.refused)status("Document capacity reached");*line=r.line;*col=r.column;total=r.line_count;}cui_pop_id(ui);cui_pop_id(ui);}if(minimap&&!perf_focus)preview_map(ui,d,*line,total);}
+ cui_row(ui,.width=CUI_FILL,.height=CUI_FILL,.gap=0){cui_column(ui,.width=CUI_FILL,.height=CUI_FILL){cui_push_id_int(ui,d->id);cui_push_id_int(ui,d->revision);AdvView*v=advanced_mode?advanced_get(d):NULL;if(v){if(select_pending){adv_select_next(&v->model);select_pending=false;}if(goto_line>0){advanced_ui_goto(v,(size_t)(goto_line-1),0);goto_line=0;}if(find_pending){advanced_ui_find(v,search);find_pending=false;}int count=0;cui_text_mark*marks=doc_marks(d,&count);advanced_ui_draw(ui,v,font_size,indent,theme.syntax,marks,count,semantic_spans,(semantic_enabled&&semantic_doc==d->id&&semantic_generation==d->generation&&semantic_epoch==d->lsp_epoch)?semantic_count:0);d->cursor=(int)v->model.cursors[0].pos;assistant_selection_doc=d->id;assistant_selection_start=v->model.cursors[0].anchor<v->model.cursors[0].pos?v->model.cursors[0].anchor:v->model.cursors[0].pos;assistant_selection_end=v->model.cursors[0].anchor>v->model.cursors[0].pos?v->model.cursors[0].anchor:v->model.cursors[0].pos;assistant_selection_generation=d->generation;*line=(int)adv_line(&v->model,v->model.cursors[0].pos)+1;*col=(int)adv_column(&v->model,v->model.cursors[0].pos,indent)+1;total=(int)v->model.line_count;}else{if(select_pending){size_t lo,hi;if(edit_word(d->code,(size_t)d->cursor,&lo,&hi))cui_code_editor_select(ui,"editor",(int)lo,(int)hi);select_pending=false;}if(goto_line>0){cui_code_editor_goto(ui,"editor",goto_line,1);goto_line=0;}if(find_pending){cui_code_editor_find(ui,"editor",search);find_pending=false;}double editor_start=perf_profile?perf_now():0; int mark_count=0;cui_text_mark*marks=doc_marks(d,&mark_count);cui_code_editor_result r=cui_code_editor(ui,"editor",d->code,CAP,.lang=lang(d),.height=-1,.tab_size=indent,.size=font_size,.marks=marks,.mark_count=mark_count,.read_only=collab_client.active&&!strcmp(collab_client.role,"viewer")&&collab_mapped_doc==d->id);if(perf_profile)perf_editor_ms+=perf_now()-editor_start;if(r.changed){last_edit_ms=monotonic_ms();d->dirty=true;d->generation++;last_edit_ms=monotonic_ms();if(backup_id==d->id)backup_id=0;}d->cursor=r.cursor;assistant_selection_doc=d->id;assistant_selection_start=(size_t)(r.anchor<r.cursor?r.anchor:r.cursor);assistant_selection_end=(size_t)(r.anchor>r.cursor?r.anchor:r.cursor);assistant_selection_generation=d->generation;if(r.refused)status("Document capacity reached");*line=r.line;*col=r.column;total=r.line_count;}cui_pop_id(ui);cui_pop_id(ui);}if(minimap&&!perf_focus)preview_map(ui,d,*line,total);}
  }else{cui_spacer(ui);cui_column(ui,.gap=10,.pad=28){cui_heading(ui,"Folio",1);cui_secondary(ui,"Native code editor  /  2.5.3 workbench");if(cui_button(ui,"New File     Ctrl+N",.icon=CUI_ICON_PLUS,.variant=CUI_BUTTON_GHOST))newdoc();if(cui_button(ui,"Open File     Ctrl+O",.icon=CUI_ICON_FILE_TEXT,.variant=CUI_BUTTON_GHOST))a.opening=true;if(cui_button(ui,"Open Folder",.icon=CUI_ICON_FOLDER_OPEN,.variant=CUI_BUTTON_GHOST))folder_picker=true;if(cui_button(ui,"Quick Open     Ctrl+P",.icon=CUI_ICON_SEARCH,.variant=CUI_BUTTON_GHOST))quick_open=true;}cui_spacer(ui);}
  }}
 static void secondary_editor(cui_ctx*ui){Doc*d=NULL;for(int i=0;i<a.n;i++)if(a.d[i].id==split_id)d=&a.d[i];cui_column(ui,.width=CUI_FILL,.height=CUI_FILL,.gap=0){cui_row(ui,.pad=3){cui_text(ui,d?d->name:"Split editor",.width=CUI_FILL);if(cui_button(ui,"Close",.variant=CUI_BUTTON_GHOST))split_open=false;}if(d&&d!=current()){cui_push_id_int(ui,d->id);cui_push_id_int(ui,d->revision);cui_code_editor_result r=cui_code_editor(ui,"secondary",d->code,CAP,.lang=lang(d),.height=-1,.size=font_size,.tab_size=indent);if(r.changed){last_edit_ms=monotonic_ms();d->dirty=true;d->generation++;last_edit_ms=monotonic_ms();if(backup_id==d->id)backup_id=0;}cui_pop_id(ui);cui_pop_id(ui);}else cui_secondary(ui,"Select another tab in the primary editor.");}}
@@ -1457,7 +1665,7 @@ static void extra_dialogs(cui_ctx*ui){
 static cui_texture brand_texture;
 static void paint_brand(cui_ctx*ui,cui_rect r,void*u){(void)u;if(brand_texture)cui_draw_image(ui,brand_texture,r,(cui_rect){0,0,1,1},CUI_CORNERS(6),CUI_RGB(0xffffff));else cui_draw_text(ui,CUI_FONT_MEDIUM,20,(cui_vec2){r.x+4,r.y+4},CUI_COLOR_ACCENT,"F",1);}
 static void brand_load(cui_ctx*ui){int w=0,h=0;char path[PATH];const char *suffix="/../packaging/folio-64.png";ssize_t n=readlink("/proc/self/exe",path,sizeof path-1);if(n>0){path[n]=0;char *q=strrchr(path,'/');if(q){size_t len=(size_t)(q-path);if(len+strlen(suffix)+1<=sizeof path){memcpy(path+len,suffix,strlen(suffix)+1);if(!access(path,R_OK))brand_texture=cui_image_load(ui,path,&w,&h);}}}if(!brand_texture&&!access("/usr/share/icons/hicolor/64x64/apps/folio.png",R_OK))brand_texture=cui_image_load(ui,"/usr/share/icons/hicolor/64x64/apps/folio.png",&w,&h);}
-static void frame(cui_ctx*ui,void*user){(void)user;double started=perf_profile?perf_now():0;perf_editor_ms=0;advanced_sync();advanced_ui_begin();graph_tick();ext_tick(ui);git_panel_tick();language_tick(false);assistant_tick();watch_files();session_autosave_tick();int line=1,col=1;bool was_running=job.pid>0;job_poll(&job);console_sync();if(was_running&&!job.pid){if(graph_open){git_panel_refresh();graph_start();}if(run_after_build&&job.exit_code==0){run_after_build=0;char *args[]={build_path,NULL};run_job(args,root);}else {run_after_build=0;status(job.exit_code==0?"Command finished":"Command failed");}}terminal_ui_end_frame();terminal_ui_tick();if(!initialized){cui_set_input_hook(ui,capture_input,NULL);cui_set_theme(ui,a.dark?CUI_THEME_DARK:CUI_THEME_LIGHT);cui_terminal_init(&console,console_text,sizeof console_text,console_lines,4096);console_ready=true;brand_load(ui);initialized=true;}apply_theme(ui);
+static void frame(cui_ctx*ui,void*user){(void)user;double started=perf_profile?perf_now():0;perf_editor_ms=0;advanced_sync();advanced_ui_begin();graph_tick();ext_tick(ui);git_panel_tick();language_tick(false);assistant_tick();collab_tick();watch_files();session_autosave_tick();int line=1,col=1;bool was_running=job.pid>0;job_poll(&job);console_sync();if(was_running&&!job.pid){if(graph_open){git_panel_refresh();graph_start();}if(run_after_build&&job.exit_code==0){run_after_build=0;char *args[]={build_path,NULL};run_job(args,root);}else {run_after_build=0;status(job.exit_code==0?"Command finished":"Command failed");}}terminal_ui_end_frame();terminal_ui_tick();if(!initialized){cui_set_input_hook(ui,capture_input,NULL);cui_set_theme(ui,a.dark?CUI_THEME_DARK:CUI_THEME_LIGHT);cui_terminal_init(&console,console_text,sizeof console_text,console_lines,4096);console_ready=true;brand_load(ui);initialized=true;}apply_theme(ui);
  if(!icons_picker&&!image_picker&&!image_open&&!rename_open&&!rename_review&&!preview_picker&&!preview_dialog&&!markdown_open&&!diff_open&&!git_commit_open&&!git_branch_open&&!theme_open&&!theme_import&&!theme_export&&!intelligence_open&&!problems_open&&!lsp_result_open&&!a.opening&&!a.saving&&!a.closing&&!folder_picker&&!palette&&!quick_open&&!command_panel&&!settings_open&&!fs_dialog_open&&!replace_open&&!commands_open&&!complete_open){if(key_action(ui,0))newdoc();if(key_action(ui,1))a.opening=true;if(key_action(ui,2))save_current();if(key_action(ui,3))request_close();if(key_action(ui,4))quick_open=true;if(key_action(ui,5))a.sidebar=!a.sidebar;if(key_action(ui,6))replace_open=true;if(key_action(ui,7)){if(lsp_enabled&&server.ready)language_request(1);else complete_prepare();}if(key_action(ui,8))language_request(3);if(key_action(ui,9))language_request(2);if(key_action(ui,10))commands_open=true;}
  cui_column(ui,.width=CUI_FILL,.height=CUI_FILL,.bg=CUI_COLOR_BACKGROUND,.gap=0){
  cui_row(ui,.pad=FOLIO_UI_TITLE_BAR_PAD,.gap=8,.bg=CUI_COLOR_SURFACE_MUTED){cui_canvas(ui,"brand",CUI_PX(FOLIO_UI_BRAND_SIZE),CUI_PX(FOLIO_UI_BRAND_SIZE),paint_brand,NULL,0);cui_text(ui,"Folio",.font=CUI_FONT_MEDIUM,.size=17,.color=CUI_COLOR_FOREGROUND);cui_menu(ui,"File",.icon=CUI_ICON_FOLDER,.variant=CUI_BUTTON_GHOST){if(cui_menu_item(ui,"New file",.icon=CUI_ICON_PLUS))newdoc();if(cui_menu_item(ui,"Open file",.icon=CUI_ICON_FILE_TEXT))a.opening=true;if(cui_menu_item(ui,"Open folder",.icon=CUI_ICON_FOLDER_OPEN))folder_picker=true;if(cui_menu_item(ui,"Save",.icon=CUI_ICON_SAVE))save_current();if(cui_menu_item(ui,"Save all",.icon=CUI_ICON_SAVE))save_all();if(cui_menu_item(ui,"Save as",.icon=CUI_ICON_SAVE))a.saving=current()!=NULL;if(cui_menu_item(ui,"Close tab",.icon=CUI_ICON_X))request_close();}cui_menu(ui,"Edit",.icon=CUI_ICON_PENCIL,.variant=CUI_BUTTON_GHOST){if(cui_menu_item(ui,"Find in file",.icon=CUI_ICON_SEARCH,.shortcut="Ctrl F")){search_panel=true;a.sidebar=true;}if(cui_menu_item(ui,"Language mode",.icon=CUI_ICON_CODE))palette=true;if(cui_menu_item(ui,"Find and replace",.icon=CUI_ICON_SEARCH))replace_open=true;if(cui_menu_item(ui,"Trim trailing whitespace",.icon=CUI_ICON_PENCIL))trim_text();if(cui_menu_item(ui,"Undo bulk edit",.icon=CUI_ICON_UNDO_2))undo_external();if(cui_menu_item(ui,"Select word",.icon=CUI_ICON_TYPE))select_pending=true;if(cui_menu_item(ui,"Word completion",.icon=CUI_ICON_CODE,.shortcut=cui_shortcut_label(ui,bindings[7].combo)))complete_prepare();if(cui_menu_item(ui,"Reload from disk",.icon=CUI_ICON_REFRESH_CW))reload_current();}cui_menu(ui,"View",.icon=CUI_ICON_SEARCH,.variant=CUI_BUTTON_GHOST){if(cui_menu_item(ui,"Settings",.icon=CUI_ICON_SETTINGS))settings_open=true;if(cui_menu_item(ui,"Color themes",.icon=CUI_ICON_PALETTE))theme_open=true;if(cui_menu_item(ui,"Import file icon theme",.icon=CUI_ICON_FOLDER))icons_picker=true;if(cui_menu_item(ui,"Split editor",.icon=CUI_ICON_LIST))split_toggle();if(cui_menu_item(ui,"Advanced editor",.icon=CUI_ICON_CODE,.checked=advanced_mode)){advanced_mode=!advanced_mode;settings_save();}if(cui_menu_item(ui,"Command palette",.icon=CUI_ICON_KEYBOARD))commands_open=true;if(cui_menu_item(ui,"Explorer",.icon=CUI_ICON_FOLDER))a.sidebar=!a.sidebar;if(cui_menu_item(ui,"Language mode",.icon=CUI_ICON_CODE))palette=true;if(cui_menu_item(ui,"Overview",.icon=CUI_ICON_LIST,.checked=minimap))minimap=!minimap;if(cui_menu_item(ui,"Terminal / Output",.icon=CUI_ICON_TERMINAL,.checked=output_panel))output_panel=!output_panel;}cui_menu(ui,"Run",.icon=CUI_ICON_PLAY,.variant=CUI_BUTTON_GHOST){if(cui_menu_item(ui,"Build C/C++",.icon=CUI_ICON_CODE))build_run(false);if(cui_menu_item(ui,"Run current file",.icon=CUI_ICON_PLAY))build_run(true);if(cui_menu_item(ui,"Custom task",.icon=CUI_ICON_TERMINAL))command_panel=true;if(cui_menu_item(ui,"Show terminal",.icon=CUI_ICON_TERMINAL))output_panel=true;if(cui_menu_item(ui,"Stop",.icon=CUI_ICON_SQUARE))job_stop(&job);}cui_menu(ui,"Git",.icon=CUI_ICON_GIT_BRANCH,.variant=CUI_BUTTON_GHOST){if(cui_menu_item(ui,"Status",.icon=CUI_ICON_LIST))git_action(0);if(cui_menu_item(ui,"Diff",.icon=CUI_ICON_CODE))git_action(1);if(cui_menu_item(ui,"Log",.icon=CUI_ICON_LIST))git_action(2);if(cui_menu_item(ui,"Stage current file",.icon=CUI_ICON_PLUS))git_file(true);if(cui_menu_item(ui,"Unstage current file",.icon=CUI_ICON_UNDO_2))git_file(false);if(cui_menu_item(ui,"Commit staged changes",.icon=CUI_ICON_CHECK))git_commit_open=true;if(cui_menu_item(ui,"Create branch",.icon=CUI_ICON_GIT_BRANCH))git_branch_open=true;if(cui_menu_item(ui,"Branch list",.icon=CUI_ICON_GIT_BRANCH)){char *args[]={"git","branch","--list",NULL};run_job(args,root);}if(cui_menu_item(ui,"Graphical commit history",.icon=CUI_ICON_GIT_BRANCH)){ext_open=false;graph_start();}if(cui_menu_item(ui,"Fetch team changes",.icon=CUI_ICON_DOWNLOAD))team_git(0);if(cui_menu_item(ui,"Pull team changes (ff-only)",.icon=CUI_ICON_ARROW_DOWN))team_git(1);if(cui_menu_item(ui,"Push commits",.icon=CUI_ICON_UPLOAD))team_git(2);if(cui_menu_item(ui,"Commit graph (text)",.icon=CUI_ICON_GIT_BRANCH)){char *args[]={"git","--no-pager","log","--graph","--oneline","--decorate","--all","-n","100",NULL};run_job(args,root);}}cui_menu(ui,"Preview",.icon=CUI_ICON_FOLDER_OPEN,.variant=CUI_BUTTON_GHOST){if(cui_menu_item(ui,"Markdown (active file)",.icon=CUI_ICON_FILE_TEXT))open_markdown();if(cui_menu_item(ui,"Compare with saved file",.icon=CUI_ICON_CODE))open_saved_diff();if(cui_menu_item(ui,"Hex viewer",.icon=CUI_ICON_CODE))preview_select(0);if(cui_menu_item(ui,"SQLite viewer",.icon=CUI_ICON_DATABASE))preview_select(1);if(cui_menu_item(ui,"ZIP / tar explorer",.icon=CUI_ICON_PACKAGE))preview_select(2);if(cui_menu_item(ui,"JSON tree",.icon=CUI_ICON_LIST))preview_select(3);if(cui_menu_item(ui,"Image viewer",.icon=CUI_ICON_IMAGE))image_picker=true;if(cui_menu_item(ui,"Workspace disk usage",.icon=CUI_ICON_DATABASE)&&!preview_busy){snprintf(preview_path,sizeof preview_path,"%s",root);if(!pv_start(&preview_worker,4,root)){preview_busy=true;preview_dialog=true;preview_text[0]=0;}}}cui_menu(ui,"Language",.icon=CUI_ICON_CODE,.variant=CUI_BUTTON_GHOST){if(cui_menu_item(ui,"Start / configure server",.icon=CUI_ICON_SETTINGS))intelligence_open=true;if(cui_menu_item(ui,"Completion",.icon=CUI_ICON_CODE))language_request(1);if(cui_menu_item(ui,"Hover",.icon=CUI_ICON_SEARCH))language_request(2);if(cui_menu_item(ui,"Go to definition",.icon=CUI_ICON_ARROW_RIGHT))language_request(3);if(cui_menu_item(ui,"Find references",.icon=CUI_ICON_SEARCH))language_request(4);if(cui_menu_item(ui,"Rename symbol",.icon=CUI_ICON_PENCIL))rename_open=true;if(cui_menu_item(ui,"Problems",.icon=CUI_ICON_LIST))problems_open=true;}cui_menu(ui,"Terminal",.icon=CUI_ICON_TERMINAL,.variant=CUI_BUTTON_GHOST){if(cui_menu_item(ui,"Toggle console",.icon=CUI_ICON_TERMINAL))output_panel=!output_panel;if(cui_menu_item(ui,"New interactive shell",.icon=CUI_ICON_TERMINAL)){if(terminal_ui_available()){terminal_ui_open(root);interactive_terminal=true;output_panel=true;}else status("Install libvterm-dev and rebuild");}if(cui_menu_item(ui,"Run task",.icon=CUI_ICON_PLAY))command_panel=true;if(cui_menu_item(ui,"Stop",.icon=CUI_ICON_SQUARE))job_stop(&job);}cui_spacer(ui);char quick_label[128];snprintf(quick_label,sizeof quick_label,"Search or run command...      %s",cui_shortcut_label(ui,bindings[4].combo));if(cui_button(ui,quick_label,.variant=CUI_BUTTON_OUTLINE,.size=CUI_SIZE_SM,.width=CUI_PX(FOLIO_UI_COMMAND_WIDTH)))quick_open=true;cui_spacer(ui);}
@@ -1467,11 +1675,12 @@ static void frame(cui_ctx*ui,void*user){(void)user;double started=perf_profile?p
  if(rail_icon(ui,"git",CUI_ICON_GIT_BRANCH,"Source Control",graph_open)){settings_open=false;ext_open=false;if(graph_open)graph_open=false;else {git_panel_loaded=false;graph_start();}}
  if(rail_icon(ui,"extensions",CUI_ICON_PACKAGE,"Extensions",ext_open)){settings_open=false;ext_open=!ext_open;graph_open=false;}
  if(rail_icon(ui,"run",CUI_ICON_PLAY,"Run",output_panel)){output_panel=true;build_run(true);}
- if(assistant_available()&&rail_icon(ui,"assistant",CUI_ICON_SPARKLES,"Assistant",assistant_open)){settings_open=false;ext_open=false;graph_open=false;assistant_open=!assistant_open;}
+ if(assistant_available()&&rail_icon(ui,"assistant",CUI_ICON_SPARKLES,"Assistant",assistant_open)){settings_open=false;ext_open=false;graph_open=false;assistant_open=!assistant_open;if(assistant_open)collab_open=false;}
+ if(collab_available()&&rail_icon(ui,"collaboration",CUI_ICON_USERS,"Collaboration",collab_open)){settings_open=false;ext_open=false;graph_open=false;collab_open=!collab_open;if(collab_open)assistant_open=false;}
  cui_spacer(ui);
  if(rail_icon(ui,"settings",CUI_ICON_SETTINGS,"Settings",settings_open)){if(settings_open)settings_save();settings_open=!settings_open;}
  }
- if(settings_open)settings_workspace(ui);else if(ext_open)extensions_workspace(ui);else if(graph_open)git_workspace(ui);else if(assistant_open&&assistant_available()){static float assistant_ratio=.68f;cui_split(ui,"assistant-workbench",&assistant_ratio,.min_first=520,.min_second=340){if(a.sidebar&&!perf_focus){if(sidebar_right){static float right_ratio=.82f;cui_split(ui,"workbench-right",&right_ratio,.min_first=300,.min_second=170){workbench(ui,&line,&col);cui_split_next(ui);explorer(ui);}}else{cui_split(ui,"workbench",&a.split,.min_first=FOLIO_UI_SIDEBAR_MIN,.min_second=300){explorer(ui);cui_split_next(ui);workbench(ui,&line,&col);}}}else workbench(ui,&line,&col);cui_split_next(ui);assistant_panel(ui);}}else if(a.sidebar&&!perf_focus){if(sidebar_right){static float right_ratio=.82f;cui_split(ui,"workbench-right",&right_ratio,.min_first=300,.min_second=170){workbench(ui,&line,&col);cui_split_next(ui);explorer(ui);}}else{cui_split(ui,"workbench",&a.split,.min_first=FOLIO_UI_SIDEBAR_MIN,.min_second=300){explorer(ui);cui_split_next(ui);workbench(ui,&line,&col);}}}else workbench(ui,&line,&col);}
+ if(settings_open)settings_workspace(ui);else if(ext_open)extensions_workspace(ui);else if(graph_open)git_workspace(ui);else if(collab_open&&collab_available()){static float collab_ratio=.68f;cui_split(ui,"collab-workbench",&collab_ratio,.min_first=520,.min_second=340){workbench(ui,&line,&col);cui_split_next(ui);collab_panel(ui);}}else if(assistant_open&&assistant_available()){static float assistant_ratio=.68f;cui_split(ui,"assistant-workbench",&assistant_ratio,.min_first=520,.min_second=340){if(a.sidebar&&!perf_focus){if(sidebar_right){static float right_ratio=.82f;cui_split(ui,"workbench-right",&right_ratio,.min_first=300,.min_second=170){workbench(ui,&line,&col);cui_split_next(ui);explorer(ui);}}else{cui_split(ui,"workbench",&a.split,.min_first=FOLIO_UI_SIDEBAR_MIN,.min_second=300){explorer(ui);cui_split_next(ui);workbench(ui,&line,&col);}}}else workbench(ui,&line,&col);cui_split_next(ui);assistant_panel(ui);}}else if(a.sidebar&&!perf_focus){if(sidebar_right){static float right_ratio=.82f;cui_split(ui,"workbench-right",&right_ratio,.min_first=300,.min_second=170){workbench(ui,&line,&col);cui_split_next(ui);explorer(ui);}}else{cui_split(ui,"workbench",&a.split,.min_first=FOLIO_UI_SIDEBAR_MIN,.min_second=300){explorer(ui);cui_split_next(ui);workbench(ui,&line,&col);}}}else workbench(ui,&line,&col);}
  cui_row(ui,.bg=CUI_RGB(theme.c[TH_STATUS]),.pad=FOLIO_UI_STATUS_PAD,.gap=14){cui_text(ui,base(root),.color=CUI_COLOR_FOREGROUND,.size=12);cui_text(ui,a.msg,.color=CUI_COLOR_TEXT_SECONDARY,.size=12);cui_spacer(ui);char bar[192];snprintf(bar,sizeof bar,"UTF-8    LF    %s    Ln %d, Col %d    Spaces: %d",current()?names[mode(current())]:"Plain text",line,col,indent);cui_text(ui,bar,.color=CUI_COLOR_FOREGROUND,.size=12);}}
  extensions_ui(ui);fs_dialog(ui);theme_dialog(ui);language_dialogs(ui);extra_dialogs(ui);
  static bool was_quick; if(quick_open&&!was_quick)index_refresh();if(!quick_open&&was_quick)index_clear();was_quick=quick_open;
@@ -1487,7 +1696,7 @@ static void frame(cui_ctx*ui,void*user){(void)user;double started=perf_profile?p
  if(cui_file_picker(ui,"save",&a.saving,a.path,sizeof a.path,.save=true,.name=current()?current()->name:"untitled.c"))save(current(),a.path);
  cui_dialog(ui,"Select language",&palette,.width=400){cui_scroll(ui,.id="languages",.gap=2){for(int i=0;i<21;i++){if(cui_list_item(ui,names[i],.selected=current()&&current()->mode==i)){if(current()){current()->mode=i;current()->lsp_epoch=0;}palette=false;}}}}
  cui_dialog(ui,"Discard changes?",&a.closing,.description="This document has unsaved changes.",.width=360){cui_dialog_footer(ui){if(cui_button(ui,"Cancel",.icon=CUI_ICON_X))a.closing=false;if(cui_button(ui,"Discard",.variant=CUI_BUTTON_DANGER)){close_doc();a.closing=false;}}}
- if(job.pid||ext_job.pid||git_status_job.pid||git_branches_job.pid||graph_busy||git_info_busy||lsp_enabled||preview_busy||terminal_ui_alive()||folio_assistant_client_active(&assistant_client))cui_request_wakeup(ui,.025f);else if(a.n)cui_request_wakeup(ui,1.0f);
+ if(job.pid||ext_job.pid||git_status_job.pid||git_branches_job.pid||graph_busy||git_info_busy||lsp_enabled||preview_busy||terminal_ui_alive()||folio_assistant_client_active(&assistant_client)||collab_client.active)cui_request_wakeup(ui,.025f);else if(a.n)cui_request_wakeup(ui,1.0f);
  if(search_panel){int running=0,truncated=0;ws_snapshot(&workspace_search,NULL,0,&running,&truncated);if(running)cui_request_wakeup(ui,.05f);}
  if(perf_profile){static unsigned frames;static double sum,peak,ed,begin;double now=perf_now(),elapsed=now-started;if(!begin)begin=now;frames++;sum+=elapsed;ed+=perf_editor_ms;if(elapsed>peak)peak=elapsed;if(now-begin>=2000){fprintf(stderr,"Folio profile: frames=%u body_avg=%.2fms body_max=%.2fms editor_avg=%.2fms\n",frames,sum/frames,peak,ed/frames);frames=0;sum=peak=ed=0;begin=now;}}
 }
@@ -1499,4 +1708,4 @@ static void configure_render_profile(void){
     setenv("CUI_RENDERER","software",1);
 #endif
 }
-int main(int argc,char**argv){configure_render_profile();{char exe[PATH];ssize_t n=readlink("/proc/self/exe",exe,sizeof exe-1);if(n>0){exe[n]=0;char *q=strrchr(exe,'/');if(q){*q=0;q=strrchr(exe,'/');if(q){*q=0;size_t k=strlen(exe);const char suffix[]="/extensions/folio-ext.py";if(k+sizeof suffix<=sizeof ext_tool){memcpy(ext_tool,exe,k);memcpy(ext_tool+k,suffix,sizeof suffix);if(access(ext_tool,R_OK))ext_tool[0]=0;}}}}if(!ext_tool[0]&&access("/usr/share/folio/extensions/folio-ext.py",R_OK)==0)strcpy(ext_tool,"/usr/share/folio/extensions/folio-ext.py");}if(ws_init(&workspace_search))return 1;if(pv_init(&preview_worker)){ws_destroy(&workspace_search);return 1;}perf_profile=getenv("FOLIO_PROFILE")!=NULL;perf_focus=getenv("FOLIO_FOCUS_TEST")!=NULL;a.sidebar=true;a.dark=true;a.split=.23f;settings_load();assistant_init();keys_load();theme_builtin(&theme,a.dark?0:1);const char*home=getenv("HOME");if(home){int n=snprintf(theme_path,sizeof theme_path,"%s/.folio-theme.json",home);if(n<0||n>=PATH)theme_path[0]=0;else if(theme_load(&theme,theme_path)==0)a.dark=theme.dark;}session_init();status("Ready");if(!getcwd(root,sizeof root))strcpy(root,".");if(argc==1&&!strcmp(base(root),"build")){char *slash=strrchr(root,'/');if(slash&&slash!=root)*slash=0;}session_prepare(argc==1);for(int i=1;i<argc;i++){struct stat st;if(!stat(argv[i],&st)&&S_ISDIR(st.st_mode)){if(argv[i][0]=='/')snprintf(root,sizeof root,"%s",argv[i]);else {char cwd[PATH];if(getcwd(cwd,sizeof cwd)){int n=snprintf(root,sizeof root,"%s/%s",cwd,argv[i]);if(n<0||n>=PATH)strcpy(root,cwd);}}}else load(argv[i]);}int rc=cui_app_run(&(cui_app_desc){.title="Folio 2.5.3",.app_id="folio",.theme=a.dark?CUI_THEME_DARK:CUI_THEME_LIGHT,.continuous=getenv("FOLIO_CONTINUOUS")!=NULL,.no_vsync=getenv("FOLIO_NO_VSYNC")!=NULL,.width=1440,.height=900,.accent=CUI_ACCENT_BLUE},frame,&a);advanced_sync();folio_assistant_client_close(&assistant_client);free(assistant_client.response);free(assistant_preview_text);assistant_clear_proposal();assistant_clear_undo();job_stop(&ext_job);if(ext_theme_file[0])unlink(ext_theme_file);job_stop(&graph_job);job_stop(&git_info);job_stop(&ext_job);job_stop(&git_status_job);job_stop(&git_branches_job);advanced_cleanup();terminal_ui_close_all();rename_clear();pv_destroy(&preview_worker);ws_destroy(&workspace_search);language_reset();persist_theme();settings_save();if(!session_save()&&!session_save_disabled)fprintf(stderr,"Could not save Folio session recovery data\n");job_stop(&job);for(int i=0;i<a.n;i++)free(a.d[i].code);index_clear();if(build_path[0])unlink(build_path);return rc;}
+int main(int argc,char**argv){configure_render_profile();{char exe[PATH];ssize_t n=readlink("/proc/self/exe",exe,sizeof exe-1);if(n>0){exe[n]=0;char *q=strrchr(exe,'/');if(q){*q=0;q=strrchr(exe,'/');if(q){*q=0;size_t k=strlen(exe);const char suffix[]="/extensions/folio-ext.py";if(k+sizeof suffix<=sizeof ext_tool){memcpy(ext_tool,exe,k);memcpy(ext_tool+k,suffix,sizeof suffix);if(access(ext_tool,R_OK))ext_tool[0]=0;}}}}if(!ext_tool[0]&&access("/usr/share/folio/extensions/folio-ext.py",R_OK)==0)strcpy(ext_tool,"/usr/share/folio/extensions/folio-ext.py");}if(ws_init(&workspace_search))return 1;if(pv_init(&preview_worker)){ws_destroy(&workspace_search);return 1;}perf_profile=getenv("FOLIO_PROFILE")!=NULL;perf_focus=getenv("FOLIO_FOCUS_TEST")!=NULL;a.sidebar=true;a.dark=true;a.split=.23f;settings_load();assistant_init();collab_init();keys_load();theme_builtin(&theme,a.dark?0:1);const char*home=getenv("HOME");if(home){int n=snprintf(theme_path,sizeof theme_path,"%s/.folio-theme.json",home);if(n<0||n>=PATH)theme_path[0]=0;else if(theme_load(&theme,theme_path)==0)a.dark=theme.dark;}session_init();status("Ready");if(!getcwd(root,sizeof root))strcpy(root,".");if(argc==1&&!strcmp(base(root),"build")){char *slash=strrchr(root,'/');if(slash&&slash!=root)*slash=0;}session_prepare(argc==1);for(int i=1;i<argc;i++){struct stat st;if(!stat(argv[i],&st)&&S_ISDIR(st.st_mode)){if(argv[i][0]=='/')snprintf(root,sizeof root,"%s",argv[i]);else {char cwd[PATH];if(getcwd(cwd,sizeof cwd)){int n=snprintf(root,sizeof root,"%s/%s",cwd,argv[i]);if(n<0||n>=PATH)strcpy(root,cwd);}}}else load(argv[i]);}int rc=cui_app_run(&(cui_app_desc){.title="Folio 2.5.3",.app_id="folio",.theme=a.dark?CUI_THEME_DARK:CUI_THEME_LIGHT,.continuous=getenv("FOLIO_CONTINUOUS")!=NULL,.no_vsync=getenv("FOLIO_NO_VSYNC")!=NULL,.width=1440,.height=900,.accent=CUI_ACCENT_BLUE},frame,&a);advanced_sync();folio_assistant_client_close(&assistant_client);folio_collab_client_close(&collab_client);free(assistant_client.response);free(assistant_preview_text);assistant_clear_proposal();assistant_clear_undo();job_stop(&ext_job);if(ext_theme_file[0])unlink(ext_theme_file);job_stop(&graph_job);job_stop(&git_info);job_stop(&ext_job);job_stop(&git_status_job);job_stop(&git_branches_job);advanced_cleanup();terminal_ui_close_all();rename_clear();pv_destroy(&preview_worker);ws_destroy(&workspace_search);language_reset();persist_theme();settings_save();if(!session_save()&&!session_save_disabled)fprintf(stderr,"Could not save Folio session recovery data\n");job_stop(&job);for(int i=0;i<a.n;i++)free(a.d[i].code);index_clear();if(build_path[0])unlink(build_path);return rc;}

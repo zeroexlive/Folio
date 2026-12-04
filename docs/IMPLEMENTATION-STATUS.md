@@ -58,6 +58,17 @@ behavior from GUI integration that has only been smoke-tested.
   output limits, cancellation, stale/overlap/multi-file rejection, and
   secret non-disclosure. Helper benchmark during a hanging request:
   12,888 KiB RSS / 9,335 KiB PSS.
+- Optional Phase 5.3 local collaboration prototype with
+  `folio-collab-host`, loopback-only in-memory `folio-collab-relay`,
+  owner/editor/viewer invite codes, explicitly shared text documents,
+  XChaCha20-Poly1305 document/presence payloads, presence, reconnect,
+  bounded offline queue, anti-entropy sync requests, and a bounded
+  run-based RGA CRDT. Randomized convergence, duplicate/reordered delivery,
+  partition/reconnect, presence, and viewer rejection are tested with two
+  helper clients plus a raw viewer WebSocket client. Helper benchmark while
+  connected: 8,768 KiB RSS / 4,563 KiB PSS. Relay benchmark:
+  8,624 KiB RSS / 4,436 KiB PSS. UltraLite benchmark:
+  22,112 KiB RSS / 16,285 KiB PSS with no libwebsockets/libsodium mapping.
 
 ## Known limits and remaining P0 work
 
@@ -73,10 +84,11 @@ behavior from GUI integration that has only been smoke-tested.
 Tree-sitter, ACP, full docking, graphical icon packs, caret-anchored LSP
 popups, full workspace rename, editable hex, disk treemap, remote workspaces,
 updater, full VS Code extension compatibility, assistant tools, and
-real-time collaboration. Phase 5 design is in
-`docs/PHASE5-ASSISTANT-COLLABORATION.md`; Phases 5.1-5.2 implement the
-assistant read-only and edit-review slices. Collaboration remains
-unimplemented.
+hardened self-hostable collaboration. Phase 5 design is in
+`docs/PHASE5-ASSISTANT-COLLABORATION.md`; Phases 5.1-5.3 implement the
+assistant read-only/edit-review slices and the local collaboration
+prototype. TLS, relay persistence, invite expiry/use limits, revocation,
+epoch rotation, and non-loopback transport remain Phase 5.4 work.
 
 See `docs/AUDIT.md` for the detailed P0 audit and `docs/UI-ROADMAP.md` for
 the phased reference-UI plan. Phase 1 establishes the reference design tokens,

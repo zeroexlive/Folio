@@ -114,7 +114,7 @@
       "epoch": 1,
       "payload": "AAEC",
       "roomId": "room-1",
-      "senderId": "peer-1",
+      "senderId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
       "sequence": 1,
       "type": "update",
       "updateId": "update-1"
@@ -128,7 +128,9 @@
       "displayName": "Avery",
       "role": "admin",
       "roomId": "room-1",
-      "type": "join"
+      "type": "join",
+      "authToken": "0123456789abcdef",
+      "senderId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
     },
     "schema": "collaboration",
     "valid": false

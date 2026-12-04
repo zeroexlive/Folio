@@ -15,6 +15,8 @@ option(FOLIO_OFFLINE "Fail instead of downloading dependencies" OFF)
 option(FOLIO_ASSISTANT_HOST "Build optional read-only assistant helper" OFF)
 option(FOLIO_ASSISTANT_SECRET_SERVICE
        "Use Secret Service credential references in assistant helper" ON)
+option(FOLIO_COLLAB_HOST
+       "Build optional local collaboration helper and relay" OFF)
 option(BUILD_TESTING "Build Folio tests" ON)
 
 set(FOLIO_CUI_DIR "" CACHE PATH "Local checkout of CUI v1.5.0")
@@ -71,6 +73,8 @@ add_library(folio-core STATIC
   helper_protocol.c
   assistant.c
   assistant_client.c
+  collab_crdt.c
+  collab_client.c
 )
 folio_target_defaults(folio-core)
 target_link_libraries(folio-core PUBLIC
@@ -113,6 +117,42 @@ if(FOLIO_ASSISTANT_HOST)
   include(GNUInstallDirs)
   install(TARGETS folio-assistant-host
           RUNTIME DESTINATION ${CMAKE_INSTALL_LIBEXECDIR}/folio)
+endif()
+
+if(FOLIO_COLLAB_HOST)
+  pkg_check_modules(LIBWEBSOCKETS REQUIRED IMPORTED_TARGET libwebsockets)
+  pkg_check_modules(LIBSODIUM REQUIRED IMPORTED_TARGET libsodium)
+  add_executable(folio-collab-host
+    collab_host.c
+    collab_crdt.c
+    collab_wire.c
+    helper_protocol.c
+    core.c
+  )
+  folio_target_defaults(folio-collab-host)
+  target_link_libraries(folio-collab-host PRIVATE
+    PkgConfig::JSONC
+    PkgConfig::LIBWEBSOCKETS
+    PkgConfig::LIBSODIUM
+    Threads::Threads
+  )
+  add_executable(folio-collab-relay
+    collab_relay.c
+    collab_crdt.c
+    collab_wire.c
+  )
+  folio_target_defaults(folio-collab-relay)
+  target_link_libraries(folio-collab-relay PRIVATE
+    PkgConfig::JSONC
+    PkgConfig::LIBWEBSOCKETS
+    PkgConfig::LIBSODIUM
+    Threads::Threads
+  )
+  include(GNUInstallDirs)
+  install(TARGETS folio-collab-host
+          RUNTIME DESTINATION ${CMAKE_INSTALL_LIBEXECDIR}/folio)
+  install(TARGETS folio-collab-relay
+          RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
 endif()
 
 if(NOT FOLIO_CORE_ONLY)
@@ -200,6 +240,7 @@ if(BUILD_TESTING)
   folio_add_test(folio-helper-protocol-test tests/test_helper_protocol.c
                  helper_protocol)
   folio_add_test(folio-assistant-test tests/test_assistant.c assistant)
+  folio_add_test(folio-collab-test tests/test_collab.c collaboration)
   find_package(Python3 COMPONENTS Interpreter QUIET)
   if(Python3_Interpreter_FOUND)
     add_test(NAME extension_manager
@@ -210,6 +251,14 @@ if(BUILD_TESTING)
       COMMAND ${Python3_EXECUTABLE}
               ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_phase5_protocol.py)
     set_tests_properties(phase5_protocol PROPERTIES TIMEOUT 30)
+    if(FOLIO_COLLAB_HOST)
+      add_test(NAME collaboration_host
+        COMMAND ${Python3_EXECUTABLE}
+                ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_collab_host.py
+                $<TARGET_FILE:folio-collab-host>
+                $<TARGET_FILE:folio-collab-relay>)
+      set_tests_properties(collaboration_host PROPERTIES TIMEOUT 60)
+    endif()
     if(FOLIO_ASSISTANT_HOST)
       add_test(NAME assistant_host
         COMMAND ${Python3_EXECUTABLE}
