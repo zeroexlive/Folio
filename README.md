@@ -89,10 +89,23 @@ credential lookup live only in `folio-assistant-host`, built by
 profile do not link libcurl or libsecret. No assistant tools are
 implemented.
 
+Phase 5.3 adds a local collaboration prototype: optional
+`folio-collab-host` and loopback-only `folio-collab-relay`, explicitly shared
+text documents, owner/editor/viewer invite codes, encrypted document and
+presence payloads, presence initials/cursor state, reconnect with a bounded
+offline queue, and a bounded run-based RGA CRDT. Remote edits mark buffers
+dirty and never save, commit, or push automatically. Build with
+`scripts/build.sh` or `-DFOLIO_COLLAB_HOST=ON`, run
+`folio-collab-relay --port 8765`, then create or join a room from the
+Collaboration rail panel. This is a trusted local prototype, not the
+hardened self-hostable relay: no TLS, persistence, revocation, epoch
+rotation, or non-loopback transport yet. The editor and UltraLite profile do
+not link libwebsockets or libsodium.
+
 Not complete: Tree-sitter, ACP, full docking, graphical icon packs,
 caret-anchored LSP popups, full workspace rename, editable hex, disk treemap,
 remote workspaces, updater, VS Code extension compatibility, assistant
-tools, and real-time collaboration. See
+tools, and hardened self-hostable collaboration. See
 `docs/PHASE5-ASSISTANT-COLLABORATION.md` for the Phase 5 design and
 `docs/PHASE5-DEPENDENCY-EVALUATION.md` for dependency decisions.
 

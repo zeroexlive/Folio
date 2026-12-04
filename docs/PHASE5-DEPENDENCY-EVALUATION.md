@@ -13,10 +13,10 @@ the editor and UltraLite profile do not link them.
 | --- | --- | --- |
 | Helper IPC | Folio-owned bounded Content-Length JSON-RPC profile | Implemented in `helper_protocol.c` |
 | Assistant HTTP/TLS | libcurl in `folio-assistant-host`, system OpenSSL backend by default | Implemented in 5.1 |
-| WebSocket | libwebsockets in `folio-collab-host` and relay, OpenSSL backend by default | Approved subject to minimal-build measurement |
-| Room cryptography | libsodium XChaCha20-Poly1305, Ed25519, and X25519 where needed | Approved for collaboration slices |
+| WebSocket | libwebsockets in `folio-collab-host` and relay, OpenSSL backend by default | Implemented in 5.3 with distribution build |
+| Room cryptography | libsodium XChaCha20-Poly1305, Ed25519, and X25519 where needed | XChaCha20-Poly1305 implemented in 5.3 |
 | TLS backend | OpenSSL by default; mbedTLS only as a later constrained-device option | Approved |
-| CRDT | Automerge C FFI is the leading candidate, not yet adopted | Build/size/memory spike required before 5.3 |
+| CRDT | Automerge C FFI is the leading production candidate, not yet adopted | Not measurable in reference VM; bounded Folio RGA used for 5.3 local prototype |
 | JSON | Existing json-c dependency | Retained |
 | Relay storage | Existing SQLite dependency | Retained |
 
@@ -37,8 +37,8 @@ real helper process.
 | OpenSSL libcrypto 3.0.13 | Present | 5,309,400 bytes |
 | libsodium runtime | Present | 355,040 bytes |
 | mbedTLS crypto runtime | Present; full TLS/X.509 stack not measured | 489,648 bytes |
-| libwebsockets | Runtime and development files absent | Not measured |
-| Automerge C library | Absent | Not measured |
+| libwebsockets 4.3.3 runtime | Present in Phase 5.3 measurement | 485 KiB shared library |
+| Automerge C library | Absent; Cargo/Rust toolchain absent | Not measured |
 
 The distribution libcurl closure is broad because it enables many protocols.
 That is acceptable only because the assistant helper is optional and separate.
@@ -207,3 +207,23 @@ and advertises `editProposals`; it still has no filesystem write path.
 During a hanging fake-provider edit request the helper measured
 12,888 KiB RSS / 9,335 KiB PSS. UltraLite measured 21,060 KiB RSS /
 14,378 KiB PSS and still does not link libcurl or libsecret.
+
+## Phase 5.3 result
+
+The distribution libwebsockets 4.3.3 and libsodium 1.0.18 builds are used
+only by `folio-collab-host` and `folio-collab-relay`. This is not a minimal
+vendored libwebsockets build: the distribution library includes HTTP/1,
+HTTP/2, WebSocket, and OpenSSL support. The connected helper measured
+8,768 KiB RSS / 4,563 KiB PSS and the relay measured 8,624 KiB RSS /
+4,436 KiB PSS, within the 24 MiB collaboration-helper target. A minimal
+vendored build remains a packaging decision for Phase 5.4/6.
+
+Automerge could not be measured honestly in the reference VM. There is no
+Cargo or Rust toolchain, and automerge-c also requires CMocka, Doxygen, and
+Ninja for its documented build/install path. Phase 5.3 therefore uses a
+bounded Folio-owned run-based RGA (`collab_crdt.c`) with randomized
+convergence, duplication, reordering, pending-dependency, partition, and
+reconnect tests. The API is intentionally small so Automerge can replace it
+if a later spike proves better size, memory, metadata, compaction, and
+packaging behavior. The prototype caps shared text at 256 KiB, 20,000
+insert runs, and 100,000 retained operations per document.

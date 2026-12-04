@@ -488,6 +488,41 @@ successful Secret Service retrieval has been verified yet.
 Exit gate: randomized convergence tests and two-client partition/reconnect
 tests pass; unauthorized viewer writes are rejected.
 
+Phase 5.3 result: the local prototype is implemented behind
+`FOLIO_COLLAB_HOST=ON`. `folio-collab-host` owns the loopback WebSocket
+connection, room key, CRDT replicas, presence, reconnect, and bounded
+offline queue; `folio-collab-relay` is loopback-only and in-memory. The
+Folio panel creates a room and shares the current document, or joins with an
+invite code and maps the first shared document onto the current buffer.
+Owner/editor/viewer roles are enforced by the relay, and viewer updates are
+also rejected by the helper. Document and presence payloads use
+XChaCha20-Poly1305 with room/document/sender/update authenticated data; the
+relay sees room, document, sender, timing, size, and role metadata and must
+be treated as a trusted local prototype. Invite codes contain the room key
+and are secrets. Shared documents are capped at 256 KiB, ten documents and
+eight participants per room. Remote edits mark buffers dirty, use the
+bulk-edit snapshot, and never save, commit, or push automatically. External
+disk changes pause remote application for the mapped document.
+
+Automerge was not adopted for this slice: the reference VM has no Cargo or
+Rust toolchain, and automerge-c requires Cargo, CMake, CMocka, Doxygen, and
+Ninja to build/install. No prebuilt C library was available to measure, so
+claiming its size or memory would be unsupported. Phase 5.3 therefore uses a
+bounded Folio-owned run-based RGA behind the `collab_crdt` API. Concurrent
+runs stay contiguous, deletes tombstone ranges, missing anchors/targets are
+retained pending, and duplicate/reordered operations converge in randomized
+tests. This does not close the production CRDT decision; Automerge remains
+the candidate to measure before a non-local collaboration release.
+
+Verification: ASan/UBSan and normal GUI passed 20/20 tests; UltraLite passed
+18/18 with collaboration helper/relay integration excluded and measured
+22,112 KiB RSS / 16,285 KiB PSS with no libwebsockets/libsodium mapping.
+The connected collaboration helper measured 8,768 KiB RSS / 4,563 KiB PSS;
+the relay measured 8,624 KiB RSS / 4,436 KiB PSS. Automated two-client
+tests use two real helper processes through the relay plus a raw viewer
+WebSocket client; interactive two-Folio-window use is implemented in the UI
+but was not GUI-automated.
+
 ### 5.4 Self-hostable relay hardening
 
 - Invite lifecycle, revocation, epoch rotation, retention, room deletion.

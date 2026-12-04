@@ -1,1 +1,436 @@
-{"$defs":{"base64":{"maxLength":1398104,"pattern":"^[A-Za-z0-9+/]*={0,2}$","type":"string"},"id":{"maxLength":128,"minLength":1,"pattern":"^[A-Za-z0-9._:-]+$","type":"string"}},"$id":"https://folio.invalid/protocol/phase5/collaboration.schema.json","$schema":"https://json-schema.org/draft/2020-12/schema","oneOf":[{"additionalProperties":false,"properties":{"displayName":{"maxLength":64,"minLength":1,"type":"string"},"role":{"enum":["owner","editor","viewer"]},"roomId":{"$ref":"#/$defs/id"},"type":{"const":"join"}},"required":["type","roomId","displayName","role"]},{"additionalProperties":false,"properties":{"docId":{"$ref":"#/$defs/id"},"epoch":{"minimum":1,"type":"integer"},"payload":{"$ref":"#/$defs/base64"},"roomId":{"$ref":"#/$defs/id"},"senderId":{"$ref":"#/$defs/id"},"sequence":{"minimum":1,"type":"integer"},"type":{"const":"update"},"updateId":{"$ref":"#/$defs/id"}},"required":["type","roomId","docId","epoch","senderId","sequence","updateId","payload"]},{"additionalProperties":false,"properties":{"docId":{"$ref":"#/$defs/id"},"payload":{"$ref":"#/$defs/base64"},"roomId":{"$ref":"#/$defs/id"},"senderId":{"$ref":"#/$defs/id"},"type":{"const":"presence"}},"required":["type","roomId","docId","senderId","payload"]},{"additionalProperties":false,"properties":{"duplicate":{"type":"boolean"},"type":{"const":"ack"},"updateId":{"$ref":"#/$defs/id"}},"required":["type","updateId","duplicate"]},{"additionalProperties":false,"properties":{"code":{"enum":["forbidden","invalid","rate_limited","not_joined"]},"message":{"maxLength":512,"minLength":1,"type":"string"},"type":{"const":"error"}},"required":["type","code","message"]}],"title":"Folio Phase 5 collaboration relay messages","type":"object"}
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://folio.invalid/protocol/phase5/collaboration.schema.json",
+  "title": "Folio Phase 5 collaboration relay messages",
+  "type": "object",
+  "$defs": {
+    "id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "pattern": "^[A-Za-z0-9._:-]+$"
+    },
+    "senderId": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{32}$"
+    },
+    "base64": {
+      "type": "string",
+      "maxLength": 933504,
+      "pattern": "^[A-Za-z0-9+/]*={0,2}$"
+    },
+    "role": {
+      "enum": [
+        "owner",
+        "editor",
+        "viewer"
+      ]
+    },
+    "peer": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "senderId",
+        "displayName",
+        "role"
+      ],
+      "properties": {
+        "senderId": {
+          "$ref": "#/$defs/senderId"
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "role": {
+          "$ref": "#/$defs/role"
+        }
+      }
+    },
+    "document": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "docId",
+        "displayPath"
+      ],
+      "properties": {
+        "docId": {
+          "$ref": "#/$defs/id"
+        },
+        "displayPath": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 511
+        }
+      }
+    }
+  },
+  "oneOf": [
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "type",
+        "roomId",
+        "displayName",
+        "role",
+        "authToken",
+        "senderId"
+      ],
+      "properties": {
+        "type": {
+          "const": "join"
+        },
+        "roomId": {
+          "$ref": "#/$defs/id"
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "role": {
+          "$ref": "#/$defs/role"
+        },
+        "authToken": {
+          "type": "string",
+          "minLength": 16,
+          "maxLength": 128
+        },
+        "senderId": {
+          "$ref": "#/$defs/senderId"
+        }
+      }
+    },
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "type",
+        "roomId",
+        "senderId",
+        "role",
+        "peers",
+        "documents"
+      ],
+      "properties": {
+        "type": {
+          "const": "joined"
+        },
+        "roomId": {
+          "$ref": "#/$defs/id"
+        },
+        "senderId": {
+          "$ref": "#/$defs/senderId"
+        },
+        "role": {
+          "$ref": "#/$defs/role"
+        },
+        "peers": {
+          "type": "array",
+          "maxItems": 8,
+          "items": {
+            "$ref": "#/$defs/peer"
+          }
+        },
+        "documents": {
+          "type": "array",
+          "maxItems": 10,
+          "items": {
+            "$ref": "#/$defs/document"
+          }
+        }
+      }
+    },
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "type",
+        "peer"
+      ],
+      "properties": {
+        "type": {
+          "const": "peer-joined"
+        },
+        "peer": {
+          "$ref": "#/$defs/peer"
+        }
+      }
+    },
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "type",
+        "senderId"
+      ],
+      "properties": {
+        "type": {
+          "const": "peer-left"
+        },
+        "senderId": {
+          "$ref": "#/$defs/senderId"
+        }
+      }
+    },
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "type",
+        "role",
+        "authToken"
+      ],
+      "properties": {
+        "type": {
+          "const": "register-invite"
+        },
+        "role": {
+          "enum": [
+            "editor",
+            "viewer"
+          ]
+        },
+        "authToken": {
+          "type": "string",
+          "minLength": 16,
+          "maxLength": 128
+        }
+      }
+    },
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "type",
+        "role"
+      ],
+      "properties": {
+        "type": {
+          "const": "invite-registered"
+        },
+        "role": {
+          "enum": [
+            "editor",
+            "viewer"
+          ]
+        }
+      }
+    },
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "type",
+        "roomId",
+        "docId",
+        "displayPath"
+      ],
+      "properties": {
+        "type": {
+          "const": "share"
+        },
+        "roomId": {
+          "$ref": "#/$defs/id"
+        },
+        "docId": {
+          "$ref": "#/$defs/id"
+        },
+        "displayPath": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 511
+        }
+      }
+    },
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "type",
+        "docId",
+        "displayPath"
+      ],
+      "properties": {
+        "type": {
+          "const": "document"
+        },
+        "docId": {
+          "$ref": "#/$defs/id"
+        },
+        "displayPath": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 511
+        }
+      }
+    },
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "type",
+        "roomId",
+        "docId",
+        "epoch",
+        "senderId",
+        "sequence",
+        "updateId",
+        "payload"
+      ],
+      "properties": {
+        "type": {
+          "const": "update"
+        },
+        "roomId": {
+          "$ref": "#/$defs/id"
+        },
+        "docId": {
+          "$ref": "#/$defs/id"
+        },
+        "epoch": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "senderId": {
+          "$ref": "#/$defs/senderId"
+        },
+        "sequence": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "updateId": {
+          "$ref": "#/$defs/id"
+        },
+        "payload": {
+          "$ref": "#/$defs/base64"
+        }
+      }
+    },
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "type",
+        "roomId",
+        "docId",
+        "senderId",
+        "payload"
+      ],
+      "properties": {
+        "type": {
+          "const": "presence"
+        },
+        "roomId": {
+          "$ref": "#/$defs/id"
+        },
+        "docId": {
+          "$ref": "#/$defs/id"
+        },
+        "senderId": {
+          "$ref": "#/$defs/senderId"
+        },
+        "payload": {
+          "$ref": "#/$defs/base64"
+        }
+      }
+    },
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "type",
+        "roomId",
+        "docId",
+        "senderId",
+        "versions"
+      ],
+      "properties": {
+        "type": {
+          "const": "sync-request"
+        },
+        "roomId": {
+          "$ref": "#/$defs/id"
+        },
+        "docId": {
+          "$ref": "#/$defs/id"
+        },
+        "senderId": {
+          "$ref": "#/$defs/senderId"
+        },
+        "versions": {
+          "type": "array",
+          "maxItems": 64,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "actor",
+              "counter"
+            ],
+            "properties": {
+              "actor": {
+                "type": "string",
+                "pattern": "^[0-9a-f]{8,32}$"
+              },
+              "counter": {
+                "type": "integer",
+                "minimum": 0
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "type",
+        "updateId",
+        "duplicate"
+      ],
+      "properties": {
+        "type": {
+          "const": "ack"
+        },
+        "updateId": {
+          "$ref": "#/$defs/id"
+        },
+        "duplicate": {
+          "type": "boolean"
+        }
+      }
+    },
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "type",
+        "code",
+        "message"
+      ],
+      "properties": {
+        "type": {
+          "const": "error"
+        },
+        "code": {
+          "enum": [
+            "forbidden",
+            "invalid",
+            "rate_limited",
+            "not_joined"
+          ]
+        },
+        "message": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 512
+        }
+      }
+    }
+  ]
+}
