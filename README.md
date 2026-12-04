@@ -114,5 +114,6 @@ hosted collaboration. See
 `docs/PHASE5-COLLABORATION.md` for the Phase 5 design and
 `docs/PHASE5-DEPENDENCY-EVALUATION.md` for dependency decisions.
 
-No project license file is present yet. A license must be chosen before
-public distribution.
+Folio is licensed under the Apache License, Version 2.0. See `LICENSE`
+and `NOTICE`; third-party components remain under their own licenses
+(see `THIRD-PARTY-NOTICES.md`).

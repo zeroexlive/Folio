@@ -249,7 +249,7 @@ batch/presence/base64) under ASan/UBSan; WCAG AA
 contrast test for built-in themes (muted colors lightened where they failed
 on raised surfaces); benchmark harness emits `report.json`. Verified:
 ASan/UBSan and GUI 25/25, UltraLite 21/21, UltraLite 22,148 KiB RSS /
-17,331 KiB PSS. Still open: project license/maintainer, ARM and real-hardware
+17,331 KiB PSS. Still open: maintainer/contact path, ARM and real-hardware
 GUI testing, screenshot artifacts (ImageMagick unavailable in the VM),
 and a .deb build on a host with dpkg-registered dependencies.
 Coverage-guided fuzzing and clangd integration were completed after

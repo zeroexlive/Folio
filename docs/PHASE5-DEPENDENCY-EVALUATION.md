@@ -19,9 +19,9 @@ the editor and UltraLite profile do not link them.
 | JSON | Existing json-c dependency | Retained |
 | Relay storage | Existing SQLite dependency | Retained |
 
-Folio still has no project license. The candidate licenses below are
-permissive, but distribution still requires Lucas to choose Folio's license
-and the project to ship complete third-party notices.
+Folio is licensed under Apache-2.0. The candidate licenses below are
+permissive; distribution still requires shipping complete third-party
+notices.
 
 ## Local measurements
 

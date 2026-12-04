@@ -1,9 +1,9 @@
 # Third-party notices
 
-Folio itself does not yet have a project license file. A license and
-maintainer must be chosen before public distribution. This inventory does
-not grant rights in Folio or in any dependency; distributors must include
-the exact license texts for the dependency versions they ship.
+Folio itself is licensed under the Apache License, Version 2.0 (see
+`LICENSE` and `NOTICE`). This inventory does not grant rights in any
+dependency; distributors must include the exact license texts for the
+dependency versions they ship.
 
 ## Runtime and build dependencies
 
@@ -28,7 +28,7 @@ texts.
 ## Assets and references
 
 - Folio icon artwork under `packaging/` and design references under
-  `design-references/` have no separate license statement in this tree.
-  Confirm ownership/licensing before public distribution.
+  `design-references/` are covered by the project license unless a file
+  states otherwise.
 - Built-in theme names marked "inspired" are Folio-authored color values,
   not bundled upstream theme files.

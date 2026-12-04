@@ -354,8 +354,8 @@ relay. Each requires its own permission and privacy review.
 
 Phase 5.5 result: the review is recorded in
 `docs/PHASE5-5-OPTIONAL-EXTENSIONS-REVIEW.md`. Shared file-tree sync is
-no-go; OIDC is deferred; a hosted relay is no-go until license and
-operations decisions are made. No optional extension was implemented in
+no-go; OIDC is deferred; a hosted relay is no-go until operations
+decisions are made. No optional extension was implemented in
 this phase.
 
 Multi-document mapping update: the collaboration panel now lists every

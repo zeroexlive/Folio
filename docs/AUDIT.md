@@ -3,8 +3,8 @@
 Date: 2026-12-04
 
 This audit covers the imported Folio 2.5.3 snapshot. Folio is a development
-snapshot, not a stable release. The repository still has no project license
-file; a license must be chosen by the owner before public distribution.
+snapshot, not a stable release. Folio is licensed under Apache-2.0
+(see `LICENSE`).
 
 ## Verified in this environment
 
@@ -117,7 +117,7 @@ file; a license must be chosen by the owner before public distribution.
 ## Remaining P0 work
 
 1. **Packaging and release engineering.**
-   Choose the project license and maintainer, fail packaging when third-party
+   Choose the maintainer/contact path, fail packaging when third-party
    notices are missing, account for X11 libraries dynamically loaded by
    static SDL, prevent packaging stale binaries, and test install/launch/
    remove on a clean system. ARM builds and real-hardware GUI testing remain
