@@ -13,9 +13,8 @@ boundary.
   document/presence payloads, and never saves, commits, or pushes.
 - The relay is self-hostable, stores ciphertext plus metadata, and requires
   TLS for non-loopback use.
-- Folio still has no project license file. That blocks knowingly publishing
-  or operating a hosted service around the imported code until Lucas chooses
-  a license and maintainer/contact path.
+- Folio is Apache-2.0 licensed. Operating a hosted service still needs a
+  maintainer/contact path and operations decisions.
 
 ## Decision matrix
 
@@ -23,7 +22,7 @@ boundary.
 | --- | --- | --- |
 | Shared file tree | **No-go for tree sync** | Multi-document mapping for explicitly shared documents first |
 | OIDC | **Defer** | Only with a hosted or multi-tenant relay requirement |
-| Hosted relay | **No-go for now** | Self-hosting remains the product; revisit after license/operations decisions |
+| Hosted relay | **No-go for now** | Self-hosting remains the product; revisit after operations decisions |
 
 ## 1. Shared file tree
 
@@ -82,7 +81,7 @@ dashboards.
 
 Revisit only after Lucas decides:
 
-- project license, maintainer, and public contact/security disclosure path;
+- maintainer and public contact/security disclosure path;
 - whether hosting is a product goal or self-hosting remains the only target;
 - data-retention, deletion, abuse, and transparency commitments;
 - identity model (invites only vs OIDC/accounts) and quota enforcement;
@@ -93,8 +92,8 @@ scope.
 
 ## Recommended sequence
 
-1. Phase 6 polish/release hardening, including license decision support,
-   packaging notices, clean install/remove, GUI verification, and ARM tests.
+1. Phase 6 polish/release hardening, including packaging notices, clean
+   install/remove, GUI verification, and ARM tests.
 2. Multi-document collaboration mapping.
 3. OIDC/hosted relay only as a separate product decision.
 
@@ -102,4 +101,3 @@ scope.
 
 1. Is self-hosting the only relay target, or is a hosted relay ever desired?
 2. Is invite-only identity sufficient for the first collaboration release?
-3. Which license should Folio use?

@@ -10,7 +10,8 @@
 - [ ] libvterm GUI integration test
 - [x] Session/dirty-buffer recovery redesign
 - [ ] ARM build and benchmarks
-- [ ] Project license and maintainer
+- [x] Project license (Apache-2.0)
+- [ ] Maintainer/contact path
 - [x] DESTDIR install/upgrade/remove test with installed-binary Xvfb launch
 - [ ] Clean-system .deb install/launch/remove test (needs dpkg-registered deps)
 - [x] Third-party notices inventory; packaging refuses stale binaries/missing SDL/CUI licenses

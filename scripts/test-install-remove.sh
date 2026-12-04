@@ -13,7 +13,12 @@ DESTDIR="$dest" cmake --install "$build_dir" >/dev/null
 
 notices=$(find "$dest" -path '*doc/folio/THIRD-PARTY-NOTICES.md' -type f | head -n 1)
 test -n "$notices"
-grep -q 'does not yet have a project license' "$notices"
+grep -q 'Apache License, Version 2.0' "$notices"
+license=$(find "$dest" -path '*doc/folio/LICENSE' -type f | head -n 1)
+test -n "$license"
+grep -q 'Apache License' "$license"
+notice=$(find "$dest" -path '*doc/folio/NOTICE' -type f | head -n 1)
+test -n "$notice"
 
 folio=$(find "$dest" -path '*/bin/folio' -type f | head -n 1)
 if [ -n "$folio" ]; then

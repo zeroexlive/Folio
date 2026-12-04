@@ -49,7 +49,7 @@ mkdir -p "$stage/usr/share/folio/extensions"
 for ext in extensions/*; do [ -f "$ext" ] && install -m 644 "$ext" "$stage/usr/share/folio/extensions/"; done
 install -m 644 EXTENSIONS.md "$stage/usr/share/doc/folio/"
 for theme in themes/*; do [ -f "$theme" ] && install -m 644 "$theme" "$stage/usr/share/folio/themes/"; done
-install -m 644 README.md ULTRALITE.md THIRD-PARTY-NOTICES.md "$stage/usr/share/doc/folio/"
+install -m 644 README.md ULTRALITE.md LICENSE NOTICE THIRD-PARTY-NOTICES.md "$stage/usr/share/doc/folio/"
 # Keep third-party license notices from the exact dependency checkouts.
 for dep in "$root/.deps/SDL" "$root/.deps/cui-lite"; do
  found=0
