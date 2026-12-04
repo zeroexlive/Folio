@@ -1404,7 +1404,30 @@ static void extra_dialogs(cui_ctx*ui){
  cui_dialog(ui,"Create Git branch",&git_branch_open,.width=520){cui_input(ui,"branch-name",git_branch,sizeof git_branch,.placeholder="feature/name");cui_dialog_footer(ui){if(cui_button(ui,"Create",.icon=CUI_ICON_PLUS)&&git_branch[0]&&git_branch[0]!='-'){char *args[]={"git","branch","--",git_branch,NULL};run_job(args,root);git_branch_open=false;}}}
 }
 static cui_texture brand_texture;
-static void paint_brand(cui_ctx*ui,cui_rect r,void*u){(void)u;if(brand_texture)cui_draw_image(ui,brand_texture,r,(cui_rect){0,0,1,1},CUI_CORNERS(6),CUI_RGB(0xffffff));else cui_draw_rect_gradient(ui,r,CUI_CORNERS(10),CUI_RGB(0x9d6bff),CUI_RGB(0x6d3df5));}
+/* Folio F-06 logo (packaging/folio.svg), flattened cubic paths in a 512 box. */
+static const float folio_logo_paths[][2]={
+ {73,280},{82,160},{142,91},{244,91},{359,91},{396,91},{424,79},{446,60},{451,56},{450,63},{441,141},{400,191},{333,191},{228,191},{162,191},{111,218},{76,281},{73,286},{73,280},
+ {61,448},{61,394},{61,307},{117,241},{210,241},{322,241},{349,241},{372,230},{387,216},{391,212},{390,219},{382,282},{343,328},{296,328},{208,328},{66,450},{61,454},{61,448}};
+static void paint_brand(cui_ctx*ui,cui_rect r,void*u){(void)u;
+ cui_draw_rect(ui,r,CUI_CORNERS(8),CUI_RGB(0x0a0a0c));
+ /* Scanline-fill both wing paths, sampling each cubic segment. */
+ enum{SEG=24,MAXP=1024};static float pts[MAXP][2];int starts[2]={0,0},counts[2]={0,0};
+ const int seg_counts[2]={6,6};const int seg_start[2]={0,19};
+ for(int path=0;path<2;path++){starts[path]=path?counts[0]:0;int n=0;
+  for(int seg=0;seg<seg_counts[path];seg++){const float (*c)[2]=folio_logo_paths+seg_start[path]+seg*3;
+   for(int i=(seg?1:0);i<=SEG&&starts[path]+n<MAXP;i++){float t=(float)i/SEG,m=1-t;
+    pts[starts[path]+n][0]=m*m*m*c[0][0]+3*m*m*t*c[1][0]+3*m*t*t*c[2][0]+t*t*t*c[3][0];
+    pts[starts[path]+n][1]=m*m*m*c[0][1]+3*m*m*t*c[1][1]+3*m*t*t*c[2][1]+t*t*t*c[3][1];n++;}}
+  counts[path]=n;}
+ float scale=r.w/512.0f;
+ for(int y=0;y<(int)r.h;y++){float ly=(y+0.5f)/scale;
+  for(int path=0;path<2;path++){float xs[16];int nx=0;
+   for(int i=0;i<counts[path];i++){float x1=pts[starts[path]+i][0],y1=pts[starts[path]+i][1];
+    float x2=pts[starts[path]+(i+1)%counts[path]][0],y2=pts[starts[path]+(i+1)%counts[path]][1];
+    if((y1<=ly&&y2>ly)||(y2<=ly&&y1>ly)){if(nx<16)xs[nx++]=x1+(ly-y1)/(y2-y1)*(x2-x1);}}
+   for(int i=0;i<nx;i++)for(int j=i+1;j<nx;j++)if(xs[j]<xs[i]){float t=xs[i];xs[i]=xs[j];xs[j]=t;}
+   for(int i=0;i+1<nx;i+=2){float x0=r.x+xs[i]*scale,x1=r.x+xs[i+1]*scale;
+    if(x1>x0)cui_draw_rect(ui,(cui_rect){x0,r.y+y,x1-x0,1},CUI_CORNERS(0),CUI_RGB(0xffffff));}}}}
 static void brand_load(cui_ctx*ui){int w=0,h=0;char exe[PATH];ssize_t n=readlink("/proc/self/exe",exe,sizeof exe-1);const char *suffixes[]={"/../packaging/folio-64.png","/packaging/folio-64.png","/../Folio/packaging/folio-64.png","/../../packaging/folio-64.png"};if(n>0){exe[n]=0;char *q=strrchr(exe,'/');if(q){*q=0;for(size_t i=0;i<sizeof suffixes/sizeof *suffixes&&!brand_texture;i++){char path[PATH];int m=snprintf(path,sizeof path,"%s%s",exe,suffixes[i]);if(m>0&&m<PATH&&!access(path,R_OK))brand_texture=cui_image_load(ui,path,&w,&h);}}}if(!brand_texture&&!access("/usr/share/icons/hicolor/64x64/apps/folio.png",R_OK))brand_texture=cui_image_load(ui,"/usr/share/icons/hicolor/64x64/apps/folio.png",&w,&h);}
 static void frame(cui_ctx*ui,void*user){(void)user;double started=perf_profile?perf_now():0;perf_editor_ms=0;advanced_sync();advanced_ui_begin();graph_tick();ext_tick(ui);git_panel_tick();language_tick(false);collab_tick();watch_files();session_autosave_tick();int line=1,col=1;bool was_running=job.pid>0;job_poll(&job);console_sync();if(was_running&&!job.pid){if(graph_open){git_panel_refresh();graph_start();}if(run_after_build&&job.exit_code==0){run_after_build=0;char *args[]={build_path,NULL};run_job(args,root);}else {run_after_build=0;status(job.exit_code==0?"Command finished":"Command failed");}}terminal_ui_end_frame();terminal_ui_tick();if(!initialized){cui_set_input_hook(ui,capture_input,NULL);cui_set_theme(ui,a.dark?CUI_THEME_DARK:CUI_THEME_LIGHT);cui_terminal_init(&console,console_text,sizeof console_text,console_lines,4096);console_ready=true;brand_load(ui);cui_font_set_role(ui,CUI_FONT_BODY,CUI_FONT_DISPLAY);initialized=true;}apply_theme(ui);
  if(!icons_picker&&!image_picker&&!image_open&&!rename_open&&!rename_review&&!preview_picker&&!preview_dialog&&!markdown_open&&!diff_open&&!git_commit_open&&!git_branch_open&&!theme_open&&!theme_import&&!theme_export&&!intelligence_open&&!problems_open&&!lsp_result_open&&!a.opening&&!a.saving&&!a.closing&&!folder_picker&&!palette&&!quick_open&&!command_panel&&!settings_open&&!fs_dialog_open&&!replace_open&&!commands_open&&!complete_open){if(key_action(ui,0))newdoc();if(key_action(ui,1))a.opening=true;if(key_action(ui,2))save_current();if(key_action(ui,3))request_close();if(key_action(ui,4))quick_open=true;if(key_action(ui,5))a.sidebar=!a.sidebar;if(key_action(ui,6))replace_open=true;if(key_action(ui,7)){if(lsp_enabled&&server.ready)language_request(1);else complete_prepare();}if(key_action(ui,8))language_request(3);if(key_action(ui,9))language_request(2);if(key_action(ui,10))commands_open=true;}
