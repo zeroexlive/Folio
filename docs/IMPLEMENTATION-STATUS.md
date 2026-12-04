@@ -68,3 +68,5 @@ Phase 2 aligns Explorer rows/header/root, editor tabs/breadcrumb, minimap
 width, default two-space indentation, and the 1440x900 reference window.
 Phase 3 aligns Search, Run/Terminal, Extensions, and Settings surfaces with
 the same shell, including settings search and explicit extension trust state.
+Phase 4 aligns Source Control, commit graph rows/search, author/time/ref
+metadata, selected-commit state, and commit details with the Git reference.
