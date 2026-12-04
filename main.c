@@ -1088,7 +1088,7 @@ static void output(cui_ctx*ui){if(interactive_terminal){cui_column(ui,.width=CUI
 static void explorer(cui_ctx*ui){
  cui_column(ui,.width=CUI_FILL,.height=CUI_FILL,.bg=CUI_COLOR_SURFACE_MUTED,.pad=10,.gap=6,){
  cui_row(ui,.pad_x=6,.pad_y=4,.gap=2){
- cui_text(ui,search_panel?"Search":"Explorer",.size=FOLIO_TYPE_TITLE,.font=CUI_FONT_MEDIUM,.width=CUI_FILL,.nowrap=true);if(!search_panel){cui_push_id(ui,"root-context");fs_menu(ui,root,true,true);cui_pop_id(ui);}
+ if(search_panel)cui_text(ui,"Search",.size=FOLIO_TYPE_TITLE,.font=CUI_FONT_MEDIUM,.width=CUI_FILL,.nowrap=true);else cui_spacer(ui);if(!search_panel){cui_push_id(ui,"root-context");fs_menu(ui,root,true,true);cui_pop_id(ui);}
  if(cui_icon_button(ui,CUI_ICON_PLUS,.tooltip="New file",.size=CUI_SIZE_SM,.variant=CUI_BUTTON_GHOST))fs_begin(0,root);
  if(cui_icon_button(ui,CUI_ICON_FOLDER,.tooltip="New folder",.size=CUI_SIZE_SM,.variant=CUI_BUTTON_GHOST))fs_begin(1,root);
  if(cui_icon_button(ui,CUI_ICON_FOLDER_OPEN,.tooltip="Open workspace",.size=CUI_SIZE_SM,.variant=CUI_BUTTON_GHOST))folder_picker=true;
