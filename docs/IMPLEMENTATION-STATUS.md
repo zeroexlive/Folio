@@ -88,7 +88,8 @@ behavior from GUI integration that has only been smoke-tested.
 Tree-sitter, ACP, full docking, graphical icon packs, caret-anchored LSP
 popups, full workspace rename, editable hex, disk treemap, remote workspaces,
 updater, full VS Code extension compatibility, assistant tools, and
-hosted collaboration. Phase 5 design is in
+hosted collaboration. Phase 5.5 review is in
+`docs/PHASE5-5-OPTIONAL-EXTENSIONS-REVIEW.md`. Phase 5 design is in
 `docs/PHASE5-ASSISTANT-COLLABORATION.md`; Phases 5.1-5.4 implement the
 assistant read-only/edit-review slices and collaboration with a hardened
 self-hostable relay. Automerge evaluation, hosted relay/OIDC, and assistant
