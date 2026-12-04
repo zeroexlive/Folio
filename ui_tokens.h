@@ -3,9 +3,9 @@
 
 /* Reference-shell geometry. Keep these as compile-time constants so the
  * workbench layout has no per-frame allocation or configuration lookup. */
-#define FOLIO_UI_TITLE_BAR_PAD 10
+#define FOLIO_UI_TITLE_BAR_PAD 12
 #define FOLIO_UI_BRAND_SIZE 34
-#define FOLIO_UI_COMMAND_WIDTH 360
+#define FOLIO_UI_COMMAND_WIDTH 420
 #define FOLIO_UI_RAIL_WIDTH 56
 #define FOLIO_UI_RAIL_ITEM_HEIGHT 48
 #define FOLIO_UI_RAIL_ICON_SIZE 26
@@ -16,9 +16,16 @@
 #define FOLIO_UI_RADIUS_CONTROL 10
 #define FOLIO_UI_RADIUS_PANEL 14
 #define FOLIO_UI_RADIUS_SURFACE 20
-#define FOLIO_UI_EXPLORER_ROW_HEIGHT 30
-#define FOLIO_UI_EXPLORER_INDENT 16
-#define FOLIO_UI_TAB_HEIGHT 44
+#define FOLIO_UI_EXPLORER_ROW_HEIGHT 32
+#define FOLIO_UI_EXPLORER_INDENT 18
+#define FOLIO_UI_TAB_HEIGHT 42
 #define FOLIO_UI_MINIMAP_WIDTH 72
 
 #endif
+
+/* Typography scale (Inter body / Geist display / Geist Mono code).
+ * One step per role; do not introduce ad-hoc sizes in surfaces. */
+#define FOLIO_TYPE_CAPTION 11
+#define FOLIO_TYPE_BODY 13
+#define FOLIO_TYPE_TITLE 15
+#define FOLIO_TYPE_EDITOR 14
