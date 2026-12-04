@@ -7,6 +7,7 @@ not a production assistant helper.
 
 import argparse
 import json
+import re
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
@@ -44,6 +45,8 @@ class Handler(BaseHTTPRequestHandler):
                         "fake-slow",
                         "fake-hang",
                         "fake-large",
+                        "fake-edit",
+                        "fake-edit-malformed",
                     )
                 ]
             },
@@ -69,7 +72,15 @@ class Handler(BaseHTTPRequestHandler):
             self.send_json(400, {"error": {"message": "invalid json"}})
             return
         model = request.get("model")
-        if model not in {"fake-model", "fake-malformed", "fake-slow", "fake-hang", "fake-large"}:
+        if model not in {
+            "fake-model",
+            "fake-malformed",
+            "fake-slow",
+            "fake-hang",
+            "fake-large",
+            "fake-edit",
+            "fake-edit-malformed",
+        }:
             self.send_json(404, {"error": {"message": "model not found"}})
             return
 
@@ -88,6 +99,66 @@ class Handler(BaseHTTPRequestHandler):
             return
         if model == "fake-malformed":
             self.wfile.write(b"data: {not-json}\n\n")
+            return
+        if model in {"fake-edit", "fake-edit-malformed"}:
+            if model == "fake-edit-malformed":
+                text = "Here is an edit you could make."
+            else:
+                content = request["messages"][-1]["content"]
+                match = re.search(
+                    r"Document ID: (\d+)\nDocument generation: (\d+)\n"
+                    r"Path: ([^\n]+)\nBytes: \d+\nRange: (\d+)-(\d+)\n"
+                    r"SHA-256: [0-9a-f]{64}\nBase SHA-256: ([0-9a-f]{64})\n"
+                    r"---\n(.*?)\n--- End attachment ---",
+                    content,
+                    re.DOTALL,
+                )
+                if not match:
+                    text = "missing attachment metadata"
+                else:
+                    expected = match.group(7)
+                    replacement = (
+                        expected.replace("hello", "hello from Folio", 1)
+                        if "hello" in expected
+                        else expected + " edited"
+                    )
+                    text = json.dumps(
+                        {
+                            "version": 1,
+                            "summary": "Update greeting",
+                            "edits": [
+                                {
+                                    "documentId": int(match.group(1)),
+                                    "generation": int(match.group(2)),
+                                    "path": match.group(3),
+                                    "baseSha256": match.group(6),
+                                    "start": int(match.group(4)),
+                                    "end": int(match.group(5)),
+                                    "expectedText": expected,
+                                    "replacement": replacement,
+                                    "rationale": "Make the greeting explicit",
+                                }
+                            ],
+                        },
+                        separators=(",", ":"),
+                    )
+            midpoint = len(text) // 2
+            chunks = [
+                {"choices": [{"delta": {"content": text[:midpoint]}}]},
+                {"choices": [{"delta": {"content": text[midpoint:]}}]},
+                {
+                    "choices": [{"delta": {}, "finish_reason": "stop"}],
+                    "usage": {"prompt_tokens": 3, "completion_tokens": 2},
+                },
+            ]
+            for chunk in chunks:
+                self.wfile.write(
+                    b"data: "
+                    + json.dumps(chunk, separators=(",", ":")).encode()
+                    + b"\n\n"
+                )
+                self.wfile.flush()
+            self.wfile.write(b"data: [DONE]\n\n")
             return
         chunks = [
             {"choices": [{"delta": {"content": "hello "}}]},

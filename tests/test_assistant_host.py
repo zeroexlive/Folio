@@ -87,6 +87,7 @@ class Helper:
         result = self.read_until(lambda frame: frame.get("id") == 1)
         assert result["result"]["protocolVersion"] == 1
         assert result["result"]["capabilities"]["readOnly"] is True
+        assert result["result"]["capabilities"]["editProposals"] is True
         return result
 
     def close(self):
@@ -107,7 +108,7 @@ class Helper:
 
 
 def start_message(port, model="fake-model", output=65536, context=262144,
-                  generation=1):
+                  generation=1, mode="read-only"):
     text = "hello"
     return {
         "jsonrpc": "2.0",
@@ -115,6 +116,7 @@ def start_message(port, model="fake-model", output=65536, context=262144,
         "method": "assistant/start",
         "params": {
             "generation": generation,
+            "mode": mode,
             "profile": profile(port, model, output, context),
             "prompt": "Explain this",
             "attachments": [{
@@ -125,6 +127,8 @@ def start_message(port, model="fake-model", output=65536, context=262144,
                 "bytes": len(text),
                 "generation": 3,
                 "sha256": hashlib.sha256(text.encode()).hexdigest(),
+                "documentId": 42,
+                "baseSha256": hashlib.sha256(text.encode()).hexdigest(),
                 "text": text,
             }],
         },
@@ -179,6 +183,27 @@ def main():
             assert text == "hello world"
             result = helper.read_until(lambda frame: frame.get("id") == 2)
             assert result["result"]["finishReason"] == "stop"
+        finally:
+            helper.close()
+
+        helper = Helper(executable)
+        try:
+            helper.initialize()
+            helper.send(start_message(
+                port, model="fake-edit", mode="edit-proposal"))
+            done = helper.read_until(
+                lambda frame: frame.get("method") == "assistant/done")
+            assert done["params"]["finishReason"] == "stop"
+            text = "".join(
+                frame["params"]["text"]
+                for frame in helper.frames
+                if frame.get("method") == "assistant/delta"
+            )
+            proposal = json.loads(text)
+            assert proposal["version"] == 1
+            assert proposal["edits"][0]["documentId"] == 42
+            assert proposal["edits"][0]["expectedText"] == "hello"
+            assert proposal["edits"][0]["replacement"] == "hello from Folio"
         finally:
             helper.close()
 

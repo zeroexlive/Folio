@@ -255,28 +255,63 @@ static const char *base(const char *s){const char *p=strrchr(s,'/');return p?p+1
 static void status(const char *s){snprintf(a.msg,sizeof a.msg,"%s",s);}
 static Doc *current(void){return a.n?&a.d[a.active]:NULL;}
 static void number_setting(cui_ctx*ui,const char*label,int *n,int lo,int hi);
-/* Phase 5.1 read-only assistant UI state. Provider/TLS/credential work is
- * confined to folio-assistant-host; this code only builds an explicit
- * context manifest and polls bounded helper IPC. */
+/* Assistant UI state. Provider/TLS/credential work is confined to
+ * folio-assistant-host; this code builds an explicit context manifest,
+ * polls bounded helper IPC, and reviews structured edit proposals before
+ * applying selected hunks to in-memory buffers. */
 static FolioAssistantProfile assistant_profile;
 static char assistant_profile_path[PATH], assistant_helper_path[PATH];
 static bool assistant_open, assistant_include_selection=true;
-static bool assistant_include_file, assistant_include_diagnostics;
+static bool assistant_include_file, assistant_include_open_files;
+static bool assistant_include_diagnostics;
 static bool assistant_reviewed, assistant_preview_open;
+static FolioAssistantMode assistant_mode;
 static char assistant_prompt[16384];
 static FolioAssistantClient assistant_client;
 static unsigned long assistant_generation;
 static int assistant_selection_doc;
 static size_t assistant_selection_start, assistant_selection_end;
 static unsigned long assistant_selection_generation;
-static FolioAssistantAttachment assistant_attachments[3];
+static FolioAssistantAttachment assistant_attachments[MAX+2];
 static size_t assistant_attachment_count, assistant_context_bytes;
 static char assistant_manifest_error[192];
 static char assistant_diagnostics_text[32768];
 static char *assistant_preview_text;
 static char assistant_consent_key[65];
 static char assistant_settings_status[256];
+static FolioAssistantEditTarget assistant_targets[FOLIO_ASSISTANT_MAX_ATTACHMENTS];
+static size_t assistant_target_count;
+static FolioAssistantEditProposal assistant_proposal;
+static bool assistant_proposal_selected[FOLIO_ASSISTANT_MAX_EDITS];
+static bool assistant_proposal_ready, assistant_proposal_preflight_dirty;
+static char assistant_proposal_error[256];
+static char assistant_proposal_preflight_error[256];
+static char *assistant_proposal_diff;
+static unsigned long assistant_proposal_request_generation;
+static unsigned long assistant_proposal_parsed_generation;
+typedef struct {int id;unsigned long generation;bool exists;} AssistantProposalCache;
+static AssistantProposalCache assistant_proposal_cache[MAX];
+static size_t assistant_proposal_cache_count;
+typedef struct {int id;unsigned long after_generation;bool dirty_before;char *before;} AssistantUndo;
+static AssistantUndo assistant_undo[MAX];
+static size_t assistant_undo_count;
 
+static Doc *assistant_doc_by_id(int id){
+    for(int i=0;i<a.n;i++)if(a.d[i].id==id)return &a.d[i];
+    return NULL;
+}
+static void assistant_clear_proposal(void){
+    folio_assistant_edit_proposal_free(&assistant_proposal);
+    free(assistant_proposal_diff);assistant_proposal_diff=NULL;
+    assistant_proposal_ready=false;assistant_proposal_error[0]=0;
+    assistant_proposal_preflight_error[0]=0;
+    assistant_proposal_cache_count=0;
+    memset(assistant_proposal_selected,0,sizeof assistant_proposal_selected);
+}
+static void assistant_clear_undo(void){
+    for(size_t i=0;i<assistant_undo_count;i++)free(assistant_undo[i].before);
+    assistant_undo_count=0;
+}
 static void assistant_refresh_helper(void){
     if(folio_assistant_helper_path(assistant_helper_path,sizeof assistant_helper_path))assistant_helper_path[0]=0;
 }
@@ -293,45 +328,108 @@ static bool assistant_configured(void){
     return assistant_profile.configured&&!folio_assistant_profile_validate(&assistant_profile,NULL,0);
 }
 static bool assistant_available(void){return assistant_configured()&&assistant_helper_path[0];}
-static void assistant_tick(void){
-    if(folio_assistant_client_active(&assistant_client))folio_assistant_client_poll(&assistant_client);
-    if(!folio_assistant_client_active(&assistant_client)&&assistant_client.pid)folio_assistant_client_close(&assistant_client);
-}
 static const char *assistant_attachment_path(Doc*d){
     const char *path=d->path[0]?d->path:d->name;size_t root_len=strlen(root);
     if(root_len&&!strncmp(path,root,root_len)&&path[root_len]=='/')return path+root_len+1;
     return path;
 }
+static size_t assistant_snapshots(FolioAssistantDocumentSnapshot *out){
+    for(int i=0;i<a.n;i++){
+        Doc*d=&a.d[i];
+        out[i]=(FolioAssistantDocumentSnapshot){d->id,d->generation,assistant_attachment_path(d),d->code,strlen(d->code),CAP};
+    }
+    return (size_t)a.n;
+}
+static void assistant_refresh_proposal_diff(void){
+    FolioAssistantDocumentSnapshot docs[MAX];size_t count=assistant_snapshots(docs);
+    free(assistant_proposal_diff);
+    assistant_proposal_diff=assistant_proposal_ready?folio_assistant_edit_proposal_diff(&assistant_proposal,assistant_proposal_selected,docs,count):NULL;
+}
+static void assistant_refresh_preflight(bool force){
+    if(!assistant_proposal_ready)return;
+    AssistantProposalCache cache[MAX];size_t cache_count=0;
+    for(size_t i=0;i<assistant_proposal.edit_count;i++){
+        if(!assistant_proposal_selected[i])continue;
+        int id=(int)assistant_proposal.edits[i].document_id;bool seen=false;
+        for(size_t j=0;j<cache_count;j++)if(cache[j].id==id)seen=true;
+        if(!seen&&cache_count<MAX){
+            Doc*d=assistant_doc_by_id(id);
+            cache[cache_count++]=(AssistantProposalCache){id,d?d->generation:0,d!=NULL};
+        }
+    }
+    bool same=cache_count==assistant_proposal_cache_count;
+    if(same)for(size_t i=0;i<cache_count;i++){
+        if(cache[i].id!=assistant_proposal_cache[i].id||cache[i].generation!=assistant_proposal_cache[i].generation||cache[i].exists!=assistant_proposal_cache[i].exists)same=false;
+    }
+    if(!force&&!assistant_proposal_preflight_dirty&&same)return;
+    FolioAssistantDocumentSnapshot docs[MAX];size_t count=assistant_snapshots(docs);
+    assistant_proposal_preflight_error[0]=0;
+    folio_assistant_edit_proposal_preflight(&assistant_proposal,assistant_proposal_selected,assistant_targets,assistant_target_count,docs,count,assistant_proposal_preflight_error,sizeof assistant_proposal_preflight_error);
+    memcpy(assistant_proposal_cache,cache,sizeof cache);
+    assistant_proposal_cache_count=cache_count;
+    assistant_proposal_preflight_dirty=false;
+}
+static void assistant_parse_completed(void){
+    if(assistant_client.state!=FOLIO_ASSISTANT_CLIENT_DONE||assistant_client.mode!=FOLIO_ASSISTANT_MODE_EDIT_PROPOSAL||assistant_client.generation!=assistant_proposal_request_generation||assistant_proposal_parsed_generation==assistant_client.generation)return;
+    assistant_proposal_parsed_generation=assistant_client.generation;
+    assistant_clear_proposal();
+    if(assistant_client.incomplete||strcmp(assistant_client.finish_reason,"stop")){
+        snprintf(assistant_proposal_error,sizeof assistant_proposal_error,"Edit proposal was incomplete; nothing can be applied");
+        return;
+    }
+    if(folio_assistant_edit_proposal_parse(assistant_client.response?assistant_client.response:"",assistant_client.response_len,&assistant_proposal,assistant_proposal_error,sizeof assistant_proposal_error)){
+        if(!assistant_proposal_error[0])snprintf(assistant_proposal_error,sizeof assistant_proposal_error,"Assistant returned a malformed edit proposal");
+        return;
+    }
+    assistant_proposal_ready=true;
+    for(size_t i=0;i<assistant_proposal.edit_count;i++)assistant_proposal_selected[i]=true;
+    assistant_proposal_preflight_dirty=true;
+    assistant_refresh_preflight(true);
+    assistant_refresh_proposal_diff();
+    status(assistant_proposal.edit_count?"Assistant edit proposal ready for review":"Assistant proposed no edits");
+}
+static void assistant_tick(void){
+    if(folio_assistant_client_active(&assistant_client))folio_assistant_client_poll(&assistant_client);
+    if(!folio_assistant_client_active(&assistant_client)&&assistant_client.pid)folio_assistant_client_close(&assistant_client);
+    assistant_parse_completed();
+}
 static void assistant_rebuild_manifest(void){
     Doc*d=current();size_t total=0;assistant_attachment_count=0;assistant_context_bytes=0;assistant_manifest_error[0]=0;
     if(assistant_include_selection&&d&&assistant_selection_doc==d->id&&assistant_selection_generation==d->generation&&assistant_selection_end>assistant_selection_start&&assistant_selection_end<=strlen(d->code)){
-        FolioAssistantAttachment*a=&assistant_attachments[assistant_attachment_count];
-        if(!folio_assistant_attachment_init(a,"selection",FOLIO_ASSISTANT_ATTACHMENT_SELECTION,assistant_attachment_path(d),assistant_selection_start,assistant_selection_end,d->generation,d->code+assistant_selection_start,assistant_selection_end-assistant_selection_start)){assistant_attachment_count++;total+=a->bytes;}
+        FolioAssistantAttachment*at=&assistant_attachments[assistant_attachment_count];
+        if(!folio_assistant_attachment_init(at,"selection",FOLIO_ASSISTANT_ATTACHMENT_SELECTION,assistant_attachment_path(d),assistant_selection_start,assistant_selection_end,d->generation,d->code+assistant_selection_start,assistant_selection_end-assistant_selection_start)&&!folio_assistant_attachment_set_document(at,d->id,d->code,strlen(d->code))){assistant_attachment_count++;total+=at->bytes;}
     }
-    if(assistant_include_file&&d){
-        size_t len=strlen(d->code);FolioAssistantAttachment*a=&assistant_attachments[assistant_attachment_count];
-        if(!folio_assistant_attachment_init(a,"current-file",FOLIO_ASSISTANT_ATTACHMENT_FILE,assistant_attachment_path(d),0,len,d->generation,d->code,len)){assistant_attachment_count++;total+=a->bytes;}
+    if(assistant_include_open_files){
+        for(int i=0;i<a.n&&assistant_attachment_count<MAX+2;i++){
+            Doc*doc=&a.d[i];char id[64];snprintf(id,sizeof id,"doc-%d",doc->id);
+            FolioAssistantAttachment*at=&assistant_attachments[assistant_attachment_count];
+            size_t len=strlen(doc->code);
+            if(!folio_assistant_attachment_init(at,id,FOLIO_ASSISTANT_ATTACHMENT_FILE,assistant_attachment_path(doc),0,len,doc->generation,doc->code,len)&&!folio_assistant_attachment_set_document(at,doc->id,doc->code,len)){assistant_attachment_count++;total+=at->bytes;}
+        }
+    }else if(assistant_include_file&&d){
+        size_t len=strlen(d->code);FolioAssistantAttachment*at=&assistant_attachments[assistant_attachment_count];
+        if(!folio_assistant_attachment_init(at,"current-file",FOLIO_ASSISTANT_ATTACHMENT_FILE,assistant_attachment_path(d),0,len,d->generation,d->code,len)&&!folio_assistant_attachment_set_document(at,d->id,d->code,len)){assistant_attachment_count++;total+=at->bytes;}
     }
-    if(assistant_include_diagnostics&&d&&lsp_enabled&&synced_id==d->id&&server.count>0){
+    if(assistant_include_diagnostics&&d&&lsp_enabled&&synced_id==d->id&&server.count>0&&assistant_attachment_count<MAX+2){
         size_t used=0;assistant_diagnostics_text[0]=0;
         for(int i=0;i<server.count;i++){Diagnostic*x=&server.diag[i];int written=snprintf(assistant_diagnostics_text+used,sizeof assistant_diagnostics_text-used,"%s %d:%d-%d:%d %s\n",x->severity==1?"Error":x->severity==2?"Warning":"Info",x->line+1,x->col+1,x->end_line+1,x->end_col+1,x->text);if(written<0||(size_t)written>=sizeof assistant_diagnostics_text-used){used=sizeof assistant_diagnostics_text-1;break;}used+=(size_t)written;}
-        FolioAssistantAttachment*a=&assistant_attachments[assistant_attachment_count];
-        if(!folio_assistant_attachment_init(a,"diagnostics",FOLIO_ASSISTANT_ATTACHMENT_DIAGNOSTICS,assistant_attachment_path(d),0,used,d->generation,assistant_diagnostics_text,used)){assistant_attachment_count++;total+=a->bytes;}
+        FolioAssistantAttachment*at=&assistant_attachments[assistant_attachment_count];
+        if(!folio_assistant_attachment_init(at,"diagnostics",FOLIO_ASSISTANT_ATTACHMENT_DIAGNOSTICS,assistant_attachment_path(d),0,used,d->generation,assistant_diagnostics_text,used)){assistant_attachment_count++;total+=at->bytes;}
     }
     assistant_context_bytes=total;
     if(total>(size_t)assistant_profile.context_bytes)snprintf(assistant_manifest_error,sizeof assistant_manifest_error,"Context is %zu bytes; profile limit is %d bytes. Nothing will be truncated silently.",total,assistant_profile.context_bytes);
 }
 static void assistant_update_consent_key(void){
     size_t cap=strlen(root)+strlen(assistant_profile.base_url)+strlen(assistant_profile.model)+strlen(assistant_prompt)+4096;
-    for(size_t i=0;i<assistant_attachment_count;i++)cap+=strlen(assistant_attachments[i].id)+strlen(assistant_attachments[i].path)+256;
+    for(size_t i=0;i<assistant_attachment_count;i++)cap+=strlen(assistant_attachments[i].id)+strlen(assistant_attachments[i].path)+384;
     char *material=malloc(cap);if(!material){assistant_reviewed=false;return;}
     size_t used=0;char hash[65];
-    int written=snprintf(material,cap,"%s\n%s\n%s\n%s\n",root,assistant_profile.base_url,assistant_profile.model,assistant_prompt);
+    int written=snprintf(material,cap,"%s\n%s\n%s\n%s\n%s\n",root,folio_assistant_mode_name(assistant_mode),assistant_profile.base_url,assistant_profile.model,assistant_prompt);
     if(written<0||(size_t)written>=cap){free(material);assistant_reviewed=false;return;}
     used=(size_t)written;
     for(size_t i=0;i<assistant_attachment_count;i++){
-        FolioAssistantAttachment*a=&assistant_attachments[i];
-        written=snprintf(material+used,cap-used,"%s:%d:%s:%zu-%zu:%lu:%s\n",a->id,(int)a->kind,a->path,a->start,a->end,a->generation,a->sha256);
+        FolioAssistantAttachment*at=&assistant_attachments[i];
+        written=snprintf(material+used,cap-used,"%s:%d:%lld:%s:%zu-%zu:%lu:%s:%s\n",at->id,(int)at->kind,at->document_id,at->path,at->start,at->end,at->generation,at->sha256,at->base_sha256);
         if(written<0||(size_t)written>=cap-used){free(material);assistant_reviewed=false;return;}
         used+=(size_t)written;
     }
@@ -340,7 +438,7 @@ static void assistant_update_consent_key(void){
 }
 static void assistant_build_preview(void){
     FolioAssistantRequest request;char endpoint[1024];char *payload=NULL;
-    memset(&request,0,sizeof request);request.profile=assistant_profile;request.prompt=assistant_prompt;
+    memset(&request,0,sizeof request);request.profile=assistant_profile;request.mode=assistant_mode;request.prompt=assistant_prompt;
     request.attachment_count=assistant_attachment_count;
     for(size_t i=0;i<assistant_attachment_count;i++)request.attachments[i]=assistant_attachments[i];
     payload=folio_assistant_build_provider_payload(&request);
@@ -357,36 +455,127 @@ static void assistant_send(void){
     if(!assistant_available()){status("Assistant helper or profile is not configured");return;}
     if(!assistant_prompt[0]){status("Enter an assistant prompt");return;}
     if(assistant_manifest_error[0]){status(assistant_manifest_error);return;}
+    FolioAssistantEditTarget targets[FOLIO_ASSISTANT_MAX_ATTACHMENTS];size_t target_count=0;char error[192]="";
+    if(assistant_mode==FOLIO_ASSISTANT_MODE_EDIT_PROPOSAL&&(folio_assistant_edit_targets_from_attachments(assistant_attachments,assistant_attachment_count,targets,FOLIO_ASSISTANT_MAX_ATTACHMENTS,&target_count,error,sizeof error)||!target_count)){
+        status(error[0]?error:"Attach a selection, current file, or open files for edit proposals");return;
+    }
     if(!folio_assistant_profile_is_loopback(&assistant_profile)&&!assistant_reviewed){status("Review the exact context before sending to a remote provider");return;}
     assistant_generation++;
-    if(folio_assistant_client_start(&assistant_client,assistant_helper_path,assistant_generation,&assistant_profile,assistant_prompt,assistant_attachments,assistant_attachment_count))status(assistant_client.error[0]?assistant_client.error:"Could not start assistant");
-    else status("Assistant request sent");
+    if(folio_assistant_client_start(&assistant_client,assistant_helper_path,assistant_generation,assistant_mode,&assistant_profile,assistant_prompt,assistant_attachments,assistant_attachment_count)){
+        status(assistant_client.error[0]?assistant_client.error:"Could not start assistant");return;
+    }
+    assistant_clear_proposal();
+    memcpy(assistant_targets,targets,sizeof targets);assistant_target_count=target_count;
+    assistant_proposal_request_generation=assistant_generation;
+    assistant_proposal_parsed_generation=0;
+    status(assistant_mode==FOLIO_ASSISTANT_MODE_EDIT_PROPOSAL?"Edit proposal requested":"Assistant request sent");
+}
+static void assistant_apply_proposal(void){
+    assistant_refresh_preflight(true);
+    size_t selected=0;for(size_t i=0;i<assistant_proposal.edit_count;i++)if(assistant_proposal_selected[i])selected++;
+    if(!assistant_proposal_ready||!selected){status("No assistant edits selected");return;}
+    if(assistant_proposal_preflight_error[0]){status(assistant_proposal_preflight_error);return;}
+    AssistantUndo undo[MAX];size_t undo_count=0;
+    for(size_t i=0;i<assistant_proposal.edit_count;i++){
+        if(!assistant_proposal_selected[i])continue;
+        int id=(int)assistant_proposal.edits[i].document_id;bool seen=false;
+        for(size_t j=0;j<undo_count;j++)if(undo[j].id==id)seen=true;
+        if(seen)continue;
+        Doc*d=assistant_doc_by_id(id);
+        if(!d||undo_count>=MAX){for(size_t j=0;j<undo_count;j++)free(undo[j].before);status("Assistant edit proposal is stale");return;}
+        undo[undo_count]=(AssistantUndo){id,0,d->dirty,strdup(d->code)};
+        if(!undo[undo_count].before){for(size_t j=0;j<undo_count;j++)free(undo[j].before);status("Out of memory applying assistant edits");return;}
+        undo_count++;
+    }
+    FolioAssistantMutableDocument docs[MAX];
+    for(int i=0;i<a.n;i++){Doc*d=&a.d[i];docs[i]=(FolioAssistantMutableDocument){d->id,d->generation,assistant_attachment_path(d),d->code,CAP};}
+    char error[256]="";
+    if(folio_assistant_edit_proposal_apply(&assistant_proposal,assistant_proposal_selected,assistant_targets,assistant_target_count,docs,(size_t)a.n,error,sizeof error)){
+        for(size_t i=0;i<undo_count;i++)free(undo[i].before);
+        assistant_proposal_preflight_dirty=true;assistant_refresh_preflight(true);
+        status(error[0]?error:"Assistant edits could not be applied");return;
+    }
+    assistant_clear_undo();
+    memcpy(assistant_undo,undo,sizeof undo);assistant_undo_count=undo_count;
+    for(size_t i=0;i<assistant_undo_count;i++){
+        Doc*d=assistant_doc_by_id(assistant_undo[i].id);
+        if(d){d->dirty=true;d->generation++;d->revision++;d->cursor=clamp(d->cursor,0,(int)strlen(d->code));assistant_undo[i].after_generation=d->generation;}
+    }
+    last_edit_ms=monotonic_ms();
+    assistant_clear_proposal();
+    status("Assistant edits applied to buffers; not saved");
+}
+static void assistant_undo_proposal(void){
+    if(!assistant_undo_count){status("No assistant edit group to undo");return;}
+    for(size_t i=0;i<assistant_undo_count;i++){
+        Doc*d=assistant_doc_by_id(assistant_undo[i].id);
+        if(!d||d->generation!=assistant_undo[i].after_generation){status("Assistant undo refused: a document changed after applying");return;}
+    }
+    for(size_t i=0;i<assistant_undo_count;i++){
+        Doc*d=assistant_doc_by_id(assistant_undo[i].id);
+        strcpy(d->code,assistant_undo[i].before);d->dirty=assistant_undo[i].dirty_before;
+        d->generation++;d->revision++;d->cursor=clamp(d->cursor,0,(int)strlen(d->code));
+    }
+    last_edit_ms=monotonic_ms();assistant_clear_undo();
+    status("Assistant edits undone");
 }
 static void assistant_panel(cui_ctx*ui){
-    assistant_rebuild_manifest();assistant_update_consent_key();
+    assistant_rebuild_manifest();assistant_update_consent_key();assistant_refresh_preflight(false);
     cui_column(ui,.width=CUI_FILL,.height=CUI_FILL,.bg=CUI_COLOR_SURFACE_MUTED,.pad=14,.gap=10){
         cui_row(ui,.gap=8){cui_heading(ui,"Assistant",2);cui_spacer(ui);if(cui_button(ui,"Close",.icon=CUI_ICON_X,.variant=CUI_BUTTON_GHOST))assistant_open=false;}
         cui_textf(ui,"%s  /  %s",assistant_profile.name,assistant_profile.model);
-        cui_secondary(ui,folio_assistant_profile_is_loopback(&assistant_profile)?"Local loopback endpoint. Read-only; no tools or edits.":"Remote endpoint. Read-only; no tools or edits. Provider retention applies.");
-        cui_textarea(ui,"assistant-prompt",assistant_prompt,sizeof assistant_prompt,.placeholder="Ask about the selected code...",.height=110);
+        cui_row(ui,.gap=8){
+            if(cui_button(ui,"Ask",.variant=assistant_mode==FOLIO_ASSISTANT_MODE_READ_ONLY?CUI_BUTTON_PRIMARY:CUI_BUTTON_OUTLINE))assistant_mode=FOLIO_ASSISTANT_MODE_READ_ONLY;
+            if(cui_button(ui,"Propose edits",.variant=assistant_mode==FOLIO_ASSISTANT_MODE_EDIT_PROPOSAL?CUI_BUTTON_PRIMARY:CUI_BUTTON_OUTLINE))assistant_mode=FOLIO_ASSISTANT_MODE_EDIT_PROPOSAL;
+        }
+        cui_secondary(ui,assistant_mode==FOLIO_ASSISTANT_MODE_EDIT_PROPOSAL?"Proposals are reviewed as a diff and never saved automatically. No tools.":folio_assistant_profile_is_loopback(&assistant_profile)?"Local loopback endpoint. Read-only; no tools or edits.":"Remote endpoint. Read-only; no tools or edits. Provider retention applies.");
+        cui_textarea(ui,"assistant-prompt",assistant_prompt,sizeof assistant_prompt,.placeholder=assistant_mode==FOLIO_ASSISTANT_MODE_EDIT_PROPOSAL?"Describe the edit to propose...":"Ask about the selected code...",.height=110);
         cui_text(ui,"Context attachments",.font=CUI_FONT_MEDIUM);
         Doc*d=current();bool has_selection=d&&assistant_selection_doc==d->id&&assistant_selection_generation==d->generation&&assistant_selection_end>assistant_selection_start;
         if(has_selection)cui_checkbox(ui,"Current selection",&assistant_include_selection);else cui_secondary(ui,"No current selection");
         cui_checkbox(ui,"Current file",&assistant_include_file);
+        cui_checkbox(ui,"All open files",&assistant_include_open_files);
         if(d&&lsp_enabled&&synced_id==d->id&&server.count>0)cui_checkbox(ui,"Current diagnostics",&assistant_include_diagnostics);
         if(assistant_attachment_count==0)cui_secondary(ui,"Manifest: prompt only");
-        for(size_t i=0;i<assistant_attachment_count;i++){FolioAssistantAttachment*a=&assistant_attachments[i];cui_textf(ui,"%s  %s  %zu bytes  %.12s",folio_assistant_attachment_kind_name(a->kind),base(a->path),a->bytes,a->sha256);}
+        cui_scroll(ui,.id="assistant-manifest",.height=CUI_PX(74),.gap=2){
+            for(size_t i=0;i<assistant_attachment_count;i++){FolioAssistantAttachment*at=&assistant_attachments[i];cui_textf(ui,"%s  %s  %zu bytes  %.12s",folio_assistant_attachment_kind_name(at->kind),at->path,at->bytes,at->sha256);}
+        }
         cui_textf(ui,"Context: %zu / %d bytes  Output limit: %d bytes",assistant_context_bytes,assistant_profile.context_bytes,assistant_profile.output_bytes);
         if(assistant_manifest_error[0])cui_text(ui,assistant_manifest_error,.color=CUI_RGB(0xef7777));
         cui_row(ui,.gap=8){
             if(cui_button(ui,"Preview exact context",.icon=CUI_ICON_EYE)){assistant_build_preview();assistant_preview_open=true;}
             if(folio_assistant_client_active(&assistant_client)){if(cui_button(ui,"Cancel",.icon=CUI_ICON_SQUARE,.variant=CUI_BUTTON_DANGER))folio_assistant_client_cancel(&assistant_client);}
-            else if(cui_button(ui,"Send",.icon=CUI_ICON_SEND,.variant=CUI_BUTTON_PRIMARY))assistant_send();
+            else if(cui_button(ui,assistant_mode==FOLIO_ASSISTANT_MODE_EDIT_PROPOSAL?"Request proposal":"Send",.icon=CUI_ICON_SEND,.variant=CUI_BUTTON_PRIMARY))assistant_send();
         }
         if(!folio_assistant_profile_is_loopback(&assistant_profile))cui_checkbox(ui,"I reviewed the exact context for this request",&assistant_reviewed);
         if(assistant_client.status[0])cui_secondary(ui,assistant_client.status);
         if(assistant_client.has_usage)cui_textf(ui,"Usage: %lld input / %lld output tokens",assistant_client.input_tokens,assistant_client.output_tokens);
-        if(assistant_client.response&&assistant_client.response_len)cui_code_editor(ui,"assistant-response",assistant_client.response,assistant_client.response_cap,.read_only=true,.height=-1,.lang="text",.size=13,.no_line_numbers=true);
+        if(assistant_undo_count&&cui_button(ui,"Undo assistant edits",.icon=CUI_ICON_UNDO_2))assistant_undo_proposal();
+        if(assistant_proposal_ready){
+            cui_text(ui,"Edit proposal",.font=CUI_FONT_MEDIUM);
+            cui_secondary(ui,assistant_proposal.summary);
+            if(assistant_proposal_preflight_error[0])cui_text(ui,assistant_proposal_preflight_error,.color=CUI_RGB(0xef7777));
+            else if(assistant_proposal.edit_count)cui_secondary(ui,"Preflight passed. Apply changes buffers only; nothing is saved.");
+            cui_scroll(ui,.id="assistant-edit-selection",.height=CUI_PX(110),.gap=3){
+                for(size_t i=0;i<assistant_proposal.edit_count;i++){
+                    FolioAssistantEdit*e=&assistant_proposal.edits[i];char label[640];
+                    snprintf(label,sizeof label,"%s  bytes %zu-%zu  %s",e->path,e->start,e->end,e->rationale);
+                    bool before=assistant_proposal_selected[i];
+                    cui_push_id_int(ui,20000+(int)i);
+                    cui_checkbox(ui,label,&assistant_proposal_selected[i]);
+                    cui_pop_id(ui);
+                    if(before!=assistant_proposal_selected[i]){assistant_proposal_preflight_dirty=true;assistant_refresh_preflight(true);assistant_refresh_proposal_diff();}
+                }
+            }
+            cui_row(ui,.gap=8){
+                if(cui_button(ui,"Apply selected edits",.icon=CUI_ICON_CHECK,.variant=CUI_BUTTON_PRIMARY))assistant_apply_proposal();
+                if(cui_button(ui,"Reject proposal",.icon=CUI_ICON_X))assistant_clear_proposal();
+            }
+            if(assistant_proposal_diff)cui_code_editor(ui,"assistant-proposal-diff",assistant_proposal_diff,strlen(assistant_proposal_diff)+1,.read_only=true,.height=-1,.lang="text",.size=12,.no_line_numbers=true);
+        }else if(assistant_proposal_error[0]){
+            cui_text(ui,assistant_proposal_error,.color=CUI_RGB(0xef7777));
+            if(assistant_client.response&&assistant_client.response_len)cui_code_editor(ui,"assistant-response",assistant_client.response,assistant_client.response_cap,.read_only=true,.height=-1,.lang="text",.size=12,.no_line_numbers=true);
+        }else if(assistant_client.response&&assistant_client.response_len)cui_code_editor(ui,"assistant-response",assistant_client.response,assistant_client.response_cap,.read_only=true,.height=-1,.lang="text",.size=13,.no_line_numbers=true);
         else cui_secondary(ui,"Response will appear here. Transcripts stay in memory only.");
     }
     cui_dialog(ui,"Exact assistant context",&assistant_preview_open,.width=900){
@@ -396,7 +585,7 @@ static void assistant_panel(cui_ctx*ui){
 }
 static void assistant_settings(cui_ctx*ui){
     cui_heading(ui,"Assistant",3);
-    cui_secondary(ui,"Read-only OpenAI-compatible provider. The optional helper performs networking and credential lookup; Folio never stores the secret.");
+    cui_secondary(ui,"OpenAI-compatible provider. The optional helper performs networking and credential lookup; Folio never stores the secret.");
     if(assistant_helper_path[0])cui_textf(ui,"Helper: %s",assistant_helper_path);else cui_text(ui,"Helper not installed. Build with FOLIO_ASSISTANT_HOST=ON.",.color=CUI_RGB(0xef7777));
     cui_text(ui,"Profile name");cui_input(ui,"assistant-name",assistant_profile.name,sizeof assistant_profile.name,.placeholder="Local model");
     cui_text(ui,"Base URL (include /v1)");cui_input(ui,"assistant-base-url",assistant_profile.base_url,sizeof assistant_profile.base_url,.placeholder="http://127.0.0.1:11434/v1");
@@ -412,11 +601,11 @@ static void assistant_settings(cui_ctx*ui){
     cui_row(ui,.gap=8){
         if(cui_button(ui,"Save profile",.icon=CUI_ICON_SAVE,.variant=CUI_BUTTON_PRIMARY)){char error[192]="";if(folio_assistant_profile_validate(&assistant_profile,error,sizeof error))snprintf(assistant_settings_status,sizeof assistant_settings_status,"%s",error);else if(folio_assistant_profile_save(assistant_profile_path,&assistant_profile))snprintf(assistant_settings_status,sizeof assistant_settings_status,"Could not save assistant profile");else{assistant_profile.configured=true;assistant_refresh_helper();snprintf(assistant_settings_status,sizeof assistant_settings_status,"Assistant profile saved");}}
         if(cui_button(ui,"Test profile",.icon=CUI_ICON_CHECK)){char error[192]="";assistant_refresh_helper();if(folio_assistant_profile_validate(&assistant_profile,error,sizeof error))snprintf(assistant_settings_status,sizeof assistant_settings_status,"%s",error);else if(!assistant_helper_path[0])snprintf(assistant_settings_status,sizeof assistant_settings_status,"Assistant helper is not installed");else if(folio_assistant_client_start_test(&assistant_client,assistant_helper_path,&assistant_profile))snprintf(assistant_settings_status,sizeof assistant_settings_status,"%s",assistant_client.error);else snprintf(assistant_settings_status,sizeof assistant_settings_status,"Testing provider profile...");}
-        if(cui_button(ui,"Clear profile",.icon=CUI_ICON_TRASH_2)){folio_assistant_profile_clear(assistant_profile_path);folio_assistant_profile_defaults(&assistant_profile);assistant_open=false;snprintf(assistant_settings_status,sizeof assistant_settings_status,"Assistant profile cleared");}
+        if(cui_button(ui,"Clear profile",.icon=CUI_ICON_TRASH_2)){folio_assistant_profile_clear(assistant_profile_path);folio_assistant_profile_defaults(&assistant_profile);assistant_open=false;assistant_clear_proposal();snprintf(assistant_settings_status,sizeof assistant_settings_status,"Assistant profile cleared");}
     }
     if(folio_assistant_client_active(&assistant_client)||assistant_client.status[0])cui_secondary(ui,assistant_client.status);
     if(assistant_settings_status[0])cui_secondary(ui,assistant_settings_status);
-    cui_secondary(ui,"Profile test uses the provider /models endpoint. No assistant tools, automatic edits, workspace indexing, or transcript history in Phase 5.1.");
+    cui_secondary(ui,"Profile test uses the provider /models endpoint. Edit proposals require review and are never saved automatically. No assistant tools, workspace indexing, or transcript history.");
 }
 static Doc *newdoc(void){if(a.n==MAX){status("Tab limit reached");return NULL;} Doc *d=&a.d[a.n];memset(d,0,sizeof *d);d->code=malloc(CAP);if(!d->code){status("Out of memory");return NULL;}d->code[0]=0;d->id=++a.serial;snprintf(d->name,sizeof d->name,"Untitled-%d.c",d->id);a.active=a.n++;return d;}
 static int detect(Doc*d){const char*e=strrchr(d->name,'.');if(!e)return 20;
@@ -580,6 +769,12 @@ static void save(Doc *d, const char *p)
     d->stamp = replacement;
     d->dirty = false;
     d->external = false;
+    for (size_t i = 0; i < assistant_undo_count; i++) {
+        if (assistant_undo[i].id == d->id) {
+            assistant_clear_undo();
+            break;
+        }
+    }
     status("Saved");
 }
 
@@ -1304,4 +1499,4 @@ static void configure_render_profile(void){
     setenv("CUI_RENDERER","software",1);
 #endif
 }
-int main(int argc,char**argv){configure_render_profile();{char exe[PATH];ssize_t n=readlink("/proc/self/exe",exe,sizeof exe-1);if(n>0){exe[n]=0;char *q=strrchr(exe,'/');if(q){*q=0;q=strrchr(exe,'/');if(q){*q=0;size_t k=strlen(exe);const char suffix[]="/extensions/folio-ext.py";if(k+sizeof suffix<=sizeof ext_tool){memcpy(ext_tool,exe,k);memcpy(ext_tool+k,suffix,sizeof suffix);if(access(ext_tool,R_OK))ext_tool[0]=0;}}}}if(!ext_tool[0]&&access("/usr/share/folio/extensions/folio-ext.py",R_OK)==0)strcpy(ext_tool,"/usr/share/folio/extensions/folio-ext.py");}if(ws_init(&workspace_search))return 1;if(pv_init(&preview_worker)){ws_destroy(&workspace_search);return 1;}perf_profile=getenv("FOLIO_PROFILE")!=NULL;perf_focus=getenv("FOLIO_FOCUS_TEST")!=NULL;a.sidebar=true;a.dark=true;a.split=.23f;settings_load();assistant_init();keys_load();theme_builtin(&theme,a.dark?0:1);const char*home=getenv("HOME");if(home){int n=snprintf(theme_path,sizeof theme_path,"%s/.folio-theme.json",home);if(n<0||n>=PATH)theme_path[0]=0;else if(theme_load(&theme,theme_path)==0)a.dark=theme.dark;}session_init();status("Ready");if(!getcwd(root,sizeof root))strcpy(root,".");if(argc==1&&!strcmp(base(root),"build")){char *slash=strrchr(root,'/');if(slash&&slash!=root)*slash=0;}session_prepare(argc==1);for(int i=1;i<argc;i++){struct stat st;if(!stat(argv[i],&st)&&S_ISDIR(st.st_mode)){if(argv[i][0]=='/')snprintf(root,sizeof root,"%s",argv[i]);else {char cwd[PATH];if(getcwd(cwd,sizeof cwd)){int n=snprintf(root,sizeof root,"%s/%s",cwd,argv[i]);if(n<0||n>=PATH)strcpy(root,cwd);}}}else load(argv[i]);}int rc=cui_app_run(&(cui_app_desc){.title="Folio 2.5.3",.app_id="folio",.theme=a.dark?CUI_THEME_DARK:CUI_THEME_LIGHT,.continuous=getenv("FOLIO_CONTINUOUS")!=NULL,.no_vsync=getenv("FOLIO_NO_VSYNC")!=NULL,.width=1440,.height=900,.accent=CUI_ACCENT_BLUE},frame,&a);advanced_sync();folio_assistant_client_close(&assistant_client);free(assistant_client.response);free(assistant_preview_text);job_stop(&ext_job);if(ext_theme_file[0])unlink(ext_theme_file);job_stop(&graph_job);job_stop(&git_info);job_stop(&ext_job);job_stop(&git_status_job);job_stop(&git_branches_job);advanced_cleanup();terminal_ui_close_all();rename_clear();pv_destroy(&preview_worker);ws_destroy(&workspace_search);language_reset();persist_theme();settings_save();if(!session_save()&&!session_save_disabled)fprintf(stderr,"Could not save Folio session recovery data\n");job_stop(&job);for(int i=0;i<a.n;i++)free(a.d[i].code);index_clear();if(build_path[0])unlink(build_path);return rc;}
+int main(int argc,char**argv){configure_render_profile();{char exe[PATH];ssize_t n=readlink("/proc/self/exe",exe,sizeof exe-1);if(n>0){exe[n]=0;char *q=strrchr(exe,'/');if(q){*q=0;q=strrchr(exe,'/');if(q){*q=0;size_t k=strlen(exe);const char suffix[]="/extensions/folio-ext.py";if(k+sizeof suffix<=sizeof ext_tool){memcpy(ext_tool,exe,k);memcpy(ext_tool+k,suffix,sizeof suffix);if(access(ext_tool,R_OK))ext_tool[0]=0;}}}}if(!ext_tool[0]&&access("/usr/share/folio/extensions/folio-ext.py",R_OK)==0)strcpy(ext_tool,"/usr/share/folio/extensions/folio-ext.py");}if(ws_init(&workspace_search))return 1;if(pv_init(&preview_worker)){ws_destroy(&workspace_search);return 1;}perf_profile=getenv("FOLIO_PROFILE")!=NULL;perf_focus=getenv("FOLIO_FOCUS_TEST")!=NULL;a.sidebar=true;a.dark=true;a.split=.23f;settings_load();assistant_init();keys_load();theme_builtin(&theme,a.dark?0:1);const char*home=getenv("HOME");if(home){int n=snprintf(theme_path,sizeof theme_path,"%s/.folio-theme.json",home);if(n<0||n>=PATH)theme_path[0]=0;else if(theme_load(&theme,theme_path)==0)a.dark=theme.dark;}session_init();status("Ready");if(!getcwd(root,sizeof root))strcpy(root,".");if(argc==1&&!strcmp(base(root),"build")){char *slash=strrchr(root,'/');if(slash&&slash!=root)*slash=0;}session_prepare(argc==1);for(int i=1;i<argc;i++){struct stat st;if(!stat(argv[i],&st)&&S_ISDIR(st.st_mode)){if(argv[i][0]=='/')snprintf(root,sizeof root,"%s",argv[i]);else {char cwd[PATH];if(getcwd(cwd,sizeof cwd)){int n=snprintf(root,sizeof root,"%s/%s",cwd,argv[i]);if(n<0||n>=PATH)strcpy(root,cwd);}}}else load(argv[i]);}int rc=cui_app_run(&(cui_app_desc){.title="Folio 2.5.3",.app_id="folio",.theme=a.dark?CUI_THEME_DARK:CUI_THEME_LIGHT,.continuous=getenv("FOLIO_CONTINUOUS")!=NULL,.no_vsync=getenv("FOLIO_NO_VSYNC")!=NULL,.width=1440,.height=900,.accent=CUI_ACCENT_BLUE},frame,&a);advanced_sync();folio_assistant_client_close(&assistant_client);free(assistant_client.response);free(assistant_preview_text);assistant_clear_proposal();assistant_clear_undo();job_stop(&ext_job);if(ext_theme_file[0])unlink(ext_theme_file);job_stop(&graph_job);job_stop(&git_info);job_stop(&ext_job);job_stop(&git_status_job);job_stop(&git_branches_job);advanced_cleanup();terminal_ui_close_all();rename_clear();pv_destroy(&preview_worker);ws_destroy(&workspace_search);language_reset();persist_theme();settings_save();if(!session_save()&&!session_save_disabled)fprintf(stderr,"Could not save Folio session recovery data\n");job_stop(&job);for(int i=0;i<a.n;i++)free(a.d[i].code);index_clear();if(build_path[0])unlink(build_path);return rc;}

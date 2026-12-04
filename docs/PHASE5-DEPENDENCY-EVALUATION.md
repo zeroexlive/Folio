@@ -196,3 +196,14 @@ environment-variable name or optional libsecret Secret Service item
 UltraLite binaries do not link libcurl or libsecret. During a hanging
 fake-provider request the helper measured 12,764 KiB RSS / 9,087 KiB PSS,
 within the 16 MiB RSS target.
+
+## Phase 5.2 result
+
+Structured edit proposals required no new dependency. Parsing, UTF-8 and
+overlap validation, diff generation, multi-file preflight, and atomic
+buffer application are Folio-owned C99 code using the existing json-c
+dependency in the editor core. The helper only forwards the request mode
+and advertises `editProposals`; it still has no filesystem write path.
+During a hanging fake-provider edit request the helper measured
+12,888 KiB RSS / 9,335 KiB PSS. UltraLite measured 21,060 KiB RSS /
+14,378 KiB PSS and still does not link libcurl or libsecret.

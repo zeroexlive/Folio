@@ -23,7 +23,7 @@
 
 /* folio-assistant-host: optional on-demand provider process.
  *
- * Folio sends one read-only request over bounded stdio JSON-RPC. This helper
+ * Folio sends one assistant request over bounded stdio JSON-RPC. This helper
  * is the only Folio component that links libcurl or looks up credentials.
  * It offers no tools, cannot edit files, and never logs provider bodies or
  * secrets. */
@@ -675,6 +675,8 @@ static void handle_initialize(long long id, const char *json, size_t len)
         json_object_object_add(capabilities, "streaming",
                                json_object_new_boolean(1));
         json_object_object_add(capabilities, "readOnly",
+                               json_object_new_boolean(1));
+        json_object_object_add(capabilities, "editProposals",
                                json_object_new_boolean(1));
         json_object_array_add(credentials, json_object_new_string("none"));
         json_object_array_add(credentials, json_object_new_string("env"));

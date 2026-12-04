@@ -1,8 +1,9 @@
 # Phase 5 design: real assistant and collaboration
 
 Date: 2026-12-04
-Status: design baseline; Phase 5.0 protocol spikes and the Phase 5.1
-read-only assistant slice are implemented. Collaboration is not implemented.
+Status: design baseline; Phase 5.0 protocol spikes, the Phase 5.1
+read-only assistant slice, and Phase 5.2 assistant edit review are
+implemented. Collaboration is not implemented.
 
 Phase 5 adds the assistant and live-collaboration elements shown in the
 reference only when they are backed by real, explicitly configured services.
@@ -180,19 +181,25 @@ events by request generation, and leave the editor fully usable.
 
 ### Edit proposals
 
-The assistant cannot write files in the first implementation. It returns
-structured proposals that Folio renders as a diff:
+The assistant cannot write files. In edit-proposal mode it returns one
+strict JSON object that Folio renders as a diff:
 
 - Stable document ID and generation.
 - SHA-256 of the base document.
-- UTF-8 byte range and hash of the expected original text.
+- UTF-8 byte range and exact expected original text. Folio derives and
+  checks the expected-text SHA-256 locally; the model is not asked to
+  compute a hash for an arbitrary subrange.
 - Replacement text and a short rationale.
-- For multi-file proposals, one entry per document.
+- At most 64 non-overlapping edits across at most 16 attached documents.
 
-Folio preflights every entry before enabling Apply. If any document changed,
-the proposal is stale and must be regenerated or manually copied; Folio does
-not fuzzy-apply it. Accepted hunks form one undo group, mark buffers dirty,
-and do not save automatically. Rejecting a proposal changes nothing.
+Edits may target only ranges inside an explicitly attached selection, file,
+or range. Folio preflights every selected entry before Apply. If any
+document changed, the proposal is stale and must be regenerated or manually
+copied; Folio does not fuzzy-apply it. Apply allocates every resulting
+buffer before modifying any document, so malformed, stale, overlapping, or
+multi-file proposals cannot partially apply. Accepted hunks form one undo
+group, mark buffers dirty, and do not save automatically. Saving an affected
+document invalidates that undo group. Rejecting a proposal changes nothing.
 
 ### Tools
 
@@ -454,6 +461,23 @@ non-disclosure. Measured helper use during a hanging request was
 
 Exit gate: stale, overlapping, malformed, and multi-file proposals cannot
 partially apply.
+
+Phase 5.2 result: the assistant panel has Ask and Propose edits modes.
+Edit mode requires an attached selection, current file, or all open files;
+attachment metadata carries document ID, generation, path, byte range, and
+base SHA-256 in the exact-context preview. The provider must return one
+strict version-1 JSON proposal with exact expected text. Folio validates
+UTF-8/control characters, limits, attached ranges, document generation/path/
+base hash, expected text, capacity, and overlap; renders a context diff with
+per-hunk selection; and applies selected hunks only to dirty buffers as one
+undo group. Core tests cover multi-file apply, selected-hunk apply, stale
+second-document rejection without partial change, overlap, malformed
+markdown, outside-selection, and capacity. Fake-provider host tests cover a
+streamed structured proposal. ASan/UBSan and normal GUI passed 18/18;
+UltraLite passed 17/17 with helper integration excluded and measured
+21,060 KiB RSS / 14,378 KiB PSS. The helper measured 12,888 KiB RSS /
+9,335 KiB PSS during a hanging request. No real provider/local model or
+successful Secret Service retrieval has been verified yet.
 
 ### 5.3 Collaboration local prototype
 
