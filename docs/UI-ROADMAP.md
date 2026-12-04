@@ -190,43 +190,36 @@ Purpose: match the second reference screen with real Git data.
 Exit gate: deterministic Git screenshot aligns by region; graph scrolling and
 selection meet frame/input budgets; destructive Git actions require review.
 
-## Phase 5 — Real assistant and collaboration
+## Phase 5 — Real collaboration
 
-Purpose: add the reference assistant and presence composition only behind
-real, explicitly configured services.
+Purpose: add the reference presence composition only behind a real,
+explicitly configured service.
 
 The design baseline is
-[`PHASE5-ASSISTANT-COLLABORATION.md`](PHASE5-ASSISTANT-COLLABORATION.md).
-It specifies optional on-demand assistant/collaboration helpers, an
-OpenAI-compatible provider adapter first, exact context consent, reviewed
-edit proposals, a self-hostable encrypted relay, CRDT evaluation gates,
-invite roles, presence, resource limits, and implementation slices.
+[`PHASE5-COLLABORATION.md`](PHASE5-COLLABORATION.md).
+It specifies an optional on-demand collaboration helper, a self-hostable
+encrypted relay, CRDT evaluation gates, invite roles, presence, resource
+limits, and implementation slices.
 
-- No helper, network connection, floating assistant, presence, avatar, or
-  Go Live state exists while the feature is unconfigured.
-- Assistant code egress requires a visible context manifest; edits require
-  review and stale-base checks; tools are deferred.
+- No helper, network connection, presence, avatar, or Go Live state exists
+  while the feature is unconfigured.
 - Collaboration shares explicitly selected text documents first, with
   end-to-end encryption and revocation/epoch rotation by default.
-- Neither service exposes terminal execution, secrets, arbitrary filesystem
+- The service exposes no terminal execution, secrets, arbitrary filesystem
   access, or Git credentials.
 
 Exit gate: enabled services have privacy, cancellation, failure, cost,
 permission, convergence, and resource controls verified by tests. Design
-completion alone does not mark either service implemented.
+completion alone does not mark the service implemented.
 
-Phase 5.0 protocol spikes, Phase 5.1 read-only assistant, Phase 5.2
-assistant edit review, Phase 5.3 local collaboration prototype, and
-Phase 5.4 relay hardening are
-complete: bounded helper IPC, schemas/fixtures, fake provider/relay tests,
-provider profile/credential references, explicit context preview,
-streaming, cancellation, structured proposals, diff review,
-stale/overlap/multi-file preflight, one-group undo, explicitly shared
-documents, owner/editor/viewer roles, presence, reconnect/offline queue,
-randomized CRDT convergence, wss:// TLS, SQLite persistence, invite
+Phase 5.0 protocol spikes, Phase 5.3 local collaboration prototype, and
+Phase 5.4 relay hardening are complete: bounded helper IPC,
+schemas/fixtures, fake relay tests, explicitly shared documents,
+owner/editor/viewer roles, presence, reconnect/offline queue, randomized
+CRDT convergence, wss:// TLS, SQLite persistence, invite
 expiry/max-use/revocation, epoch rotation, room deletion, retention, audit
 metadata, and relay packaging/install-remove tests are implemented.
-Assistant tools and hosted collaboration still require later slices.
+Hosted collaboration still requires a later slice.
 
 ## Phase 6 — Polish, accessibility, and release hardening
 
@@ -252,7 +245,7 @@ Phase 6 hardening slice (2026-12-04): development version bumped to 2.5.4;
 refuses stale binaries and missing SDL/CUI license texts; clean
 install/upgrade/remove DESTDIR test with installed-binary Xvfb launch;
 deterministic parser fuzz-smoke test (helper envelope, collaboration
-batch/presence/base64, assistant proposal/SSE) under ASan/UBSan; WCAG AA
+batch/presence/base64) under ASan/UBSan; WCAG AA
 contrast test for built-in themes (muted colors lightened where they failed
 on raised surfaces); benchmark harness emits `report.json`. Verified:
 ASan/UBSan and GUI 25/25, UltraLite 21/21, UltraLite 22,148 KiB RSS /
@@ -260,7 +253,7 @@ ASan/UBSan and GUI 25/25, UltraLite 21/21, UltraLite 22,148 KiB RSS /
 GUI testing, screenshot artifacts (ImageMagick unavailable in the VM),
 and a .deb build on a host with dpkg-registered dependencies.
 Coverage-guided fuzzing and clangd integration were completed after
-this slice (see `docs/FUZZING.md`): five libFuzzer parser targets run
+this slice (see `docs/FUZZING.md`): three libFuzzer parser targets run
 15 seconds each under ASan/UBSan, and real clangd 20.1.2 integration
 passes; both exposed and fixed parser/LSP defects.
 

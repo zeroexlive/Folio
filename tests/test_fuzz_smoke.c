@@ -1,4 +1,3 @@
-#include "../assistant.h"
 #include "../collab_crdt.h"
 #include "../collab_wire.h"
 #include "../helper_protocol.h"
@@ -70,22 +69,16 @@ int main(void)
         "\"text\":\"aGVsbG8=\"}]}",
         "{\"version\":1,\"docId\":\"doc-main\",\"cursor\":5,"
         "\"selectionStart\":5,\"selectionEnd\":10,\"typing\":true}",
-        "{\"version\":1,\"edits\":[{\"path\":\"src/main.c\",\"start\":0,"
-        "\"end\":5,\"expectedText\":\"hello\",\"replacement\":\"hi\","
-        "\"rationale\":\"shorter\"}]}",
-        "data: {\"choices\":[{\"delta\":{\"content\":\"hello\"}}]}\n\n",
         "Content-Length: 52\r\n\r\n{\"jsonrpc\":\"2.0\",\"id\":1,"
         "\"method\":\"initialize\",\"params\":{}}",
     };
     int i;
     for (i = 0; i < 6000; i++) {
         size_t len;
-        char *input = mutate(seeds[i % 6], &len);
+        char *input = mutate(seeds[i % 4], &len);
         FolioHelperEnvelope envelope;
         FolioCollabBatch batch;
         FolioCollabPresence presence;
-        FolioAssistantEditProposal proposal;
-        FolioAssistantSseParser sse;
         char doc_id[FOLIO_COLLAB_ID_CAP];
         unsigned char *decoded = NULL;
         size_t decoded_len = 0;
@@ -101,14 +94,6 @@ int main(void)
         folio_collab_presence_from_json(input, len, &presence);
         folio_collab_base64_decode(input, &decoded, &decoded_len);
         free(decoded);
-        char error[128];
-        folio_assistant_edit_proposal_parse(input, len, &proposal,
-                                            error, sizeof error);
-        folio_assistant_edit_proposal_free(&proposal);
-        folio_assistant_sse_init(&sse);
-        folio_assistant_sse_feed(&sse, input, len, NULL, NULL);
-        folio_assistant_sse_finish(&sse, NULL, NULL);
-        folio_assistant_sse_free(&sse);
         folio_helper_parser_init(&parser);
         if (!folio_helper_parser_feed(&parser, input, len)) {
             while (folio_helper_parser_next(&parser, &frame,
