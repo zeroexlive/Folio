@@ -687,6 +687,12 @@ static void collab_tick(void){
             folio_collab_client_map(&collab_client,collab_mapped_id);
         }else if(e->kind==FOLIO_COLLAB_EVENT_REMOTE_TEXT&&!strcmp(e->doc_id,collab_mapped_id)){
             collab_apply_remote(e->text);
+        }else if(e->kind==FOLIO_COLLAB_EVENT_KEY_ROTATED){
+            if(e->text)snprintf(collab_room_key,sizeof collab_room_key,"%s",e->text);
+            collab_invite_code[0]=0;
+            snprintf(collab_status,sizeof collab_status,"Room key rotated to epoch %lld; create new invites",collab_client.epoch);
+        }else if(e->kind==FOLIO_COLLAB_EVENT_ROOM_DELETED){
+            snprintf(collab_status,sizeof collab_status,"Room deleted by owner");
         }else if(e->kind==FOLIO_COLLAB_EVENT_ERROR){
             snprintf(collab_status,sizeof collab_status,"%s",e->message);
         }
@@ -724,7 +730,7 @@ static void collab_create_room(void){
     if(!d){status("Open a document to share first");return;}
     if(collab_client.active){status("Leave the current room first");return;}
     if(!collab_random_hex(room,sizeof room,16)||!collab_random_hex(auth,sizeof auth,32)||!collab_random_bytes(key,sizeof key)||!collab_base64(key,sizeof key,collab_room_key,sizeof collab_room_key,false)){status("Could not generate room credentials");return;}
-    if(folio_collab_client_start(&collab_client,collab_helper_path,collab_relay_url,room,collab_display_name,"owner",auth,collab_room_key)){snprintf(collab_status,sizeof collab_status,"%s",collab_client.error);return;}
+    if(folio_collab_client_start(&collab_client,collab_helper_path,collab_relay_url,room,collab_display_name,"owner",auth,collab_room_key,1)){snprintf(collab_status,sizeof collab_status,"%s",collab_client.error);return;}
     collab_invite_code[0]=0;
     collab_share_current();
 }
@@ -734,7 +740,7 @@ static bool collab_query_value(const char *query,const char *name,char *out,size
     return false;
 }
 static void collab_join_room(void){
-    Doc*d=current();char code[1024],*query,*slash,room[129],role[16],auth[129],key[64],relay[256];
+    Doc*d=current();char code[1024],*query,*slash,room[129],role[16],auth[129],key[64],relay[256],transport[8]="ws",epoch_text[24]="1";
     collab_refresh_helper();
     if(!collab_available()){status("Collaboration helper is not installed");return;}
     if(!d){status("Open a document to map to the shared document");return;}
@@ -747,15 +753,17 @@ static void collab_join_room(void){
     memcpy(relay,code+15,(size_t)(slash-(code+15)));relay[slash-(code+15)]=0;
     memcpy(room,slash+1,(size_t)(query-slash-1));room[query-slash-1]=0;
     if(!collab_query_value(query+1,"role",role,sizeof role)||!collab_query_value(query+1,"auth",auth,sizeof auth)||!collab_query_value(query+1,"key",key,sizeof key)){status("Invalid collaboration invite code");return;}
+    collab_query_value(query+1,"transport",transport,sizeof transport);collab_query_value(query+1,"epoch",epoch_text,sizeof epoch_text);
+    if(strcmp(transport,"ws")&&strcmp(transport,"wss")){status("Invalid collaboration invite transport");return;}
     for(char*p=key;*p;p++){if(*p=='-')*p='+';else if(*p=='_')*p='/';}
     while(strlen(key)%4){size_t len=strlen(key);if(len+1>=sizeof key){status("Invalid collaboration invite key");return;}key[len]='=';key[len+1]=0;}
-    snprintf(collab_relay_url,sizeof collab_relay_url,"ws://%s",relay);
+    snprintf(collab_relay_url,sizeof collab_relay_url,"%s://%s",transport,relay);
     snprintf(collab_room_key,sizeof collab_room_key,"%s",key);
     collab_pending_join_doc=d->id;collab_mapped_doc=0;collab_mapped_id[0]=0;
-    if(folio_collab_client_start(&collab_client,collab_helper_path,collab_relay_url,room,collab_display_name,role,auth,key)){snprintf(collab_status,sizeof collab_status,"%s",collab_client.error);collab_pending_join_doc=0;}
+    if(folio_collab_client_start(&collab_client,collab_helper_path,collab_relay_url,room,collab_display_name,role,auth,key,atoll(epoch_text))){snprintf(collab_status,sizeof collab_status,"%s",collab_client.error);collab_pending_join_doc=0;}
 }
 static void collab_make_invite(const char *role){
-    char auth[65],key_url[64];unsigned char key[32];const char*host=collab_relay_url;
+    char auth[65],key_url[64];unsigned char key[32];const char*host=collab_relay_url;const char*transport="ws";
     if(!collab_client.active||strcmp(collab_client.role,"owner"))return;
     if(!collab_random_hex(auth,sizeof auth,32)){status("Could not generate invite");return;}
     /* Re-encode the room key URL-safely by decoding the stored standard
@@ -763,10 +771,10 @@ static void collab_make_invite(const char *role){
     snprintf(key_url,sizeof key_url,"%s",collab_room_key);
     for(char*p=key_url;*p;p++){if(*p=='+')*p='-';else if(*p=='/')*p='_';else if(*p=='=')*p=0;}
     (void)key;
-    if(strncmp(host,"ws://",5)==0)host+=5;
-    if(folio_collab_client_register_invite(&collab_client,role,auth)){status("Could not register invite");return;}
-    snprintf(collab_invite_code,sizeof collab_invite_code,"folio-collab://%s/%s?role=%s&auth=%s&key=%s",host,collab_client.room_id,role,auth,key_url);
-    snprintf(collab_status,sizeof collab_status,"%s invite created; treat the code as a secret",role);
+    if(strncmp(host,"wss://",6)==0){host+=6;transport="wss";}else if(strncmp(host,"ws://",5)==0)host+=5;
+    if(folio_collab_client_register_invite(&collab_client,role,auth,7*86400,0)){status("Could not register invite");return;}
+    snprintf(collab_invite_code,sizeof collab_invite_code,"folio-collab://%s/%s?role=%s&auth=%s&key=%s&transport=%s&epoch=%lld",host,collab_client.room_id,role,auth,key_url,transport,collab_client.epoch?collab_client.epoch:1);
+    snprintf(collab_status,sizeof collab_status,"%s invite created; expires in 7 days; treat the code as a secret",role);
 }
 static void collab_leave(void){
     folio_collab_client_close(&collab_client);
@@ -776,18 +784,18 @@ static void collab_leave(void){
 static void collab_panel(cui_ctx*ui){
     cui_column(ui,.width=CUI_FILL,.height=CUI_FILL,.bg=CUI_COLOR_SURFACE_MUTED,.pad=14,.gap=10){
         cui_row(ui,.gap=8){cui_heading(ui,"Collaboration",2);cui_spacer(ui);if(cui_button(ui,"Close",.icon=CUI_ICON_X,.variant=CUI_BUTTON_GHOST))collab_open=false;}
-        cui_secondary(ui,"Local prototype: loopback relay only, encrypted document/presence payloads, trusted relay metadata. Remote edits mark buffers dirty and never save automatically.");
+        cui_secondary(ui,"Encrypted document/presence payloads. Plain ws:// is loopback-only; use wss:// for a self-hosted relay. Remote edits mark buffers dirty and never save automatically.");
         if(!collab_available())cui_text(ui,"Helper not installed. Build with FOLIO_COLLAB_HOST=ON.",.color=CUI_RGB(0xef7777));
         else cui_textf(ui,"Helper: %s",collab_helper_path);
         cui_text(ui,"Display name");cui_input(ui,"collab-name",collab_display_name,sizeof collab_display_name,.placeholder="Display name");
-        cui_text(ui,"Local relay");cui_input(ui,"collab-relay",collab_relay_url,sizeof collab_relay_url,.placeholder="ws://127.0.0.1:8765");
+        cui_text(ui,"Relay");cui_input(ui,"collab-relay",collab_relay_url,sizeof collab_relay_url,.placeholder="ws://127.0.0.1:8765 or wss://relay.example:8765");
         if(!collab_client.active){
             if(cui_button(ui,"Create room and share current document",.icon=CUI_ICON_USERS,.variant=CUI_BUTTON_PRIMARY))collab_create_room();
             cui_text(ui,"Invite code");cui_textarea(ui,"collab-join-code",collab_join_code,sizeof collab_join_code,.placeholder="folio-collab://127.0.0.1:8765/...",.height=72);
             cui_secondary(ui,"Joining maps the first shared document onto the current buffer and replaces its contents when the snapshot arrives.");
             if(cui_button(ui,"Join room",.icon=CUI_ICON_CHECK))collab_join_room();
         }else{
-            cui_textf(ui,"Room %s  /  %s  /  %s",collab_client.room_id,collab_client.role,collab_client.state);
+            cui_textf(ui,"Room %s  /  %s  /  %s  /  epoch %lld",collab_client.room_id,collab_client.role,collab_client.state,collab_client.epoch?collab_client.epoch:1);
             cui_textf(ui,"Offline queue: %lld",collab_client.queued);
             if(collab_mapped_id[0]){Doc*d=collab_doc_by_id(collab_mapped_doc);cui_textf(ui,"Mapped: %s",d?d->name:"closed document");}
             cui_text(ui,"Participants",.font=CUI_FONT_MEDIUM);
@@ -795,6 +803,11 @@ static void collab_panel(cui_ctx*ui){
                 FolioCollabClientPeer*p=&collab_client.peers[i];
                 cui_textf(ui,"%c%c  %s  (%s)%s",p->display_name[0]?p->display_name[0]:'?',p->display_name[1]?p->display_name[1]:' ',p->display_name,p->role,p->doc_id[0]?"  cursor ":"");
                 if(p->doc_id[0])cui_secondary(ui,p->typing?"typing":"present");
+                if(!strcmp(collab_client.role,"owner")&&strcmp(p->role,"owner")&&strcmp(p->sender_id,collab_client.sender_id)){
+                    cui_push_id_int(ui,(int)i+1000);
+                    if(cui_button(ui,"Revoke access",.variant=CUI_BUTTON_DANGER)){folio_collab_client_revoke_peer(&collab_client,p->sender_id);snprintf(collab_status,sizeof collab_status,"Revoking %s; rotate the room key to exclude retained keys",p->display_name);}
+                    cui_pop_id(ui);
+                }
             }
             if(!strcmp(collab_client.role,"owner")){
                 cui_row(ui,.gap=8){
@@ -802,6 +815,10 @@ static void collab_panel(cui_ctx*ui){
                     if(cui_button(ui,"Viewer invite"))collab_make_invite("viewer");
                 }
                 if(collab_invite_code[0])cui_textarea(ui,"collab-invite-code",collab_invite_code,sizeof collab_invite_code,.height=72);
+                cui_row(ui,.gap=8){
+                    if(cui_button(ui,"Rotate room key")){if(folio_collab_client_rotate_key(&collab_client))status("Could not rotate room key");else snprintf(collab_status,sizeof collab_status,"Rotating room key; existing invites will stop working");}
+                    if(cui_button(ui,"Delete room",.variant=CUI_BUTTON_DANGER)){if(folio_collab_client_delete_room(&collab_client))status("Could not delete room");else snprintf(collab_status,sizeof collab_status,"Deleting room and relay history");}
+                }
             }
             cui_row(ui,.gap=8){
                 if(strcmp(collab_client.role,"viewer")&&cui_button(ui,"Share current document"))collab_share_current();

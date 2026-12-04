@@ -1,0 +1,32 @@
+[Unit]
+Description=Folio collaboration relay
+Documentation=file:///usr/share/doc/folio/RELAY.md
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=folio-collab
+Group=folio-collab
+StateDirectory=folio-collab-relay
+StateDirectoryMode=0700
+ExecStart=/usr/bin/folio-collab-relay --bind 0.0.0.0 --port 8765 --data-dir /var/lib/folio-collab-relay --tls-cert /etc/folio-collab-relay/fullchain.pem --tls-key /etc/folio-collab-relay/privkey.pem --retention-days 90
+Restart=on-failure
+RestartSec=5s
+NoNewPrivileges=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectSystem=strict
+ProtectHome=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+RestrictNamespaces=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target

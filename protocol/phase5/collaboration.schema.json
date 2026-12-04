@@ -113,7 +113,8 @@
         "senderId",
         "role",
         "peers",
-        "documents"
+        "documents",
+        "epoch"
       ],
       "properties": {
         "type": {
@@ -141,6 +142,10 @@
           "items": {
             "$ref": "#/$defs/document"
           }
+        },
+        "epoch": {
+          "type": "integer",
+          "minimum": 1
         }
       }
     },
@@ -198,6 +203,16 @@
           "type": "string",
           "minLength": 16,
           "maxLength": 128
+        },
+        "expiresInSeconds": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 31536000
+        },
+        "maxUses": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 8
         }
       }
     },
@@ -217,6 +232,15 @@
             "editor",
             "viewer"
           ]
+        },
+        "expiresAt": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "maxUses": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 8
         }
       }
     },
@@ -335,6 +359,10 @@
         },
         "payload": {
           "$ref": "#/$defs/base64"
+        },
+        "epoch": {
+          "type": "integer",
+          "minimum": 1
         }
       }
     },
@@ -429,6 +457,182 @@
           "type": "string",
           "minLength": 1,
           "maxLength": 512
+        },
+        "fatal": {
+          "type": "boolean"
+        }
+      }
+    },
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "type",
+        "authToken"
+      ],
+      "properties": {
+        "type": {
+          "const": "revoke-invite"
+        },
+        "authToken": {
+          "type": "string",
+          "minLength": 16,
+          "maxLength": 128
+        }
+      }
+    },
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "type",
+        "found"
+      ],
+      "properties": {
+        "type": {
+          "const": "invite-revoked"
+        },
+        "found": {
+          "type": "boolean"
+        }
+      }
+    },
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "type",
+        "senderId"
+      ],
+      "properties": {
+        "type": {
+          "const": "revoke-peer"
+        },
+        "senderId": {
+          "$ref": "#/$defs/senderId"
+        }
+      }
+    },
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "type",
+        "senderId",
+        "found"
+      ],
+      "properties": {
+        "type": {
+          "const": "peer-revoked"
+        },
+        "senderId": {
+          "$ref": "#/$defs/senderId"
+        },
+        "found": {
+          "type": "boolean"
+        }
+      }
+    },
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "type",
+        "epoch",
+        "updateId",
+        "payload"
+      ],
+      "properties": {
+        "type": {
+          "const": "rotate-epoch"
+        },
+        "epoch": {
+          "type": "integer",
+          "minimum": 2
+        },
+        "updateId": {
+          "$ref": "#/$defs/id"
+        },
+        "payload": {
+          "$ref": "#/$defs/base64"
+        }
+      }
+    },
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "type",
+        "roomId",
+        "epoch",
+        "senderId",
+        "updateId",
+        "payload"
+      ],
+      "properties": {
+        "type": {
+          "const": "key-rotation"
+        },
+        "roomId": {
+          "$ref": "#/$defs/id"
+        },
+        "epoch": {
+          "type": "integer",
+          "minimum": 2
+        },
+        "senderId": {
+          "$ref": "#/$defs/senderId"
+        },
+        "updateId": {
+          "$ref": "#/$defs/id"
+        },
+        "payload": {
+          "$ref": "#/$defs/base64"
+        }
+      }
+    },
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "type",
+        "epoch"
+      ],
+      "properties": {
+        "type": {
+          "const": "epoch-rotated"
+        },
+        "epoch": {
+          "type": "integer",
+          "minimum": 2
+        }
+      }
+    },
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "type"
+      ],
+      "properties": {
+        "type": {
+          "const": "delete-room"
+        }
+      }
+    },
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "type",
+        "roomId"
+      ],
+      "properties": {
+        "type": {
+          "const": "room-deleted"
+        },
+        "roomId": {
+          "$ref": "#/$defs/id"
         }
       }
     }
