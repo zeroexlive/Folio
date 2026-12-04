@@ -107,6 +107,7 @@ Not complete: Tree-sitter, ACP, full docking, graphical icon packs,
 caret-anchored LSP popups, full workspace rename, editable hex, disk treemap,
 remote workspaces, updater, VS Code extension compatibility, assistant
 tools, and hosted collaboration. See
+`docs/PHASE5-5-OPTIONAL-EXTENSIONS-REVIEW.md` for the Phase 5.5 gates and
 `docs/PHASE5-ASSISTANT-COLLABORATION.md` for the Phase 5 design and
 `docs/PHASE5-DEPENDENCY-EVALUATION.md` for dependency decisions.
 

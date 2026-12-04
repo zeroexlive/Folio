@@ -261,5 +261,5 @@ gates pass together; no phase is declared complete from screenshots alone.
 
 Phases 1-4 have established the reference shell, Explorer/editor, rail
 surfaces, and Source Control/Commit Graph. Phase 5.4 relay hardening is
-implemented; Phase 5.5 optional extensions and Phase 6 polish/release
-hardening remain.
+implemented; Phase 5.5 optional-extensions review is complete and Phase 6
+polish/release hardening remains.

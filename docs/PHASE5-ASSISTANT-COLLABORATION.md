@@ -568,6 +568,15 @@ Only after the above gates: ACP or additional providers, assistant tools,
 shared file-tree operations, OIDC, or a hosted relay. Each requires its own
 permission and privacy review.
 
+Phase 5.5 result: the review is recorded in
+`docs/PHASE5-5-OPTIONAL-EXTENSIONS-REVIEW.md`. ACP is approved only for an
+opt-in fake-agent spike with no filesystem/terminal capabilities and
+deny-by-default permissions; additional providers should start with real
+OpenAI-compatible conformance verification; general assistant tools and
+shared file-tree sync are no-go; OIDC is deferred; a hosted relay is no-go
+until license and operations decisions are made. No optional extension was
+implemented in this phase.
+
 ## Decisions and defaults
 
 Defaults chosen by this design:
