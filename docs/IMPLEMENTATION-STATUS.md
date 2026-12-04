@@ -4,7 +4,8 @@ Date: 2026-12-04
 
 Folio 2.5.4 is a development snapshot, not a stable release. Phase 6 hardening added third-party notices, stale-binary/license packaging checks, install/upgrade/remove testing, parser fuzz-smoke, and theme contrast tests; coverage-guided libFuzzer
 targets and real clangd integration were verified on 2026-12-04;
-ARM and real-hardware gates remain open. Folio is
+aarch64/armv7 cross-builds pass under qemu-user
+(`docs/ARM.md`); real-hardware gates remain open. Folio is
 Apache-2.0 licensed (see `LICENSE`). Feature names in
 the UI are not proof of completeness; this document distinguishes tested core
 behavior from GUI integration that has only been smoke-tested.
@@ -78,8 +79,8 @@ behavior from GUI integration that has only been smoke-tested.
 - Packaging needs a maintainer/contact path, complete notices, explicit
   dlopened X11 runtime dependencies, stale-binary protection, and clean-system
   install testing.
-- ARM builds, real-hardware GUI interaction, and controlled benchmarks remain
-  unverified.
+- Real ARM hardware, glibc ARM distribution builds, real-hardware GUI
+  interaction, and controlled benchmarks remain unverified.
 
 ## Not complete
 
