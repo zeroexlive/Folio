@@ -95,7 +95,9 @@
         "bytes",
         "generation",
         "sha256",
-        "text"
+        "text",
+        "documentId",
+        "baseSha256"
       ],
       "properties": {
         "id": {
@@ -151,6 +153,14 @@
         "text": {
           "type": "string",
           "maxLength": 262144
+        },
+        "documentId": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "baseSha256": {
+          "type": "string",
+          "pattern": "^([0-9a-f]{64})?$"
         }
       }
     }
@@ -255,6 +265,7 @@
           "additionalProperties": false,
           "required": [
             "generation",
+            "mode",
             "profile",
             "prompt",
             "attachments"
@@ -278,6 +289,12 @@
               "items": {
                 "$ref": "#/$defs/attachment"
               }
+            },
+            "mode": {
+              "enum": [
+                "read-only",
+                "edit-proposal"
+              ]
             }
           }
         }

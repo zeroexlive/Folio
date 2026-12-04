@@ -77,19 +77,22 @@ tokens, Markdown and saved-file diff, read-only hex/SQLite/archive/JSON/image
 previews, disk-usage reporting, tasks, an optional libvterm PTY terminal, and
 a small CommonJS extension API subset.
 
-Phase 5.1 adds an optional read-only assistant: one OpenAI-compatible
-provider profile, credential references (none, environment variable, or
-Secret Service item), explicit selection/file/diagnostics context manifest
-and exact preview, streaming, cancellation, usage, and structured errors.
-Networking and credential lookup live only in `folio-assistant-host`, built
-by `scripts/build.sh` or `-DFOLIO_ASSISTANT_HOST=ON`; the editor and
-UltraLite profile do not link libcurl or libsecret. No assistant tools or
-edit application are implemented.
+Phases 5.1-5.2 add an optional assistant: one OpenAI-compatible provider
+profile, credential references (none, environment variable, or Secret
+Service item), explicit selection/file/all-open-files/diagnostics context
+manifest and exact preview, streaming, cancellation, usage, structured
+errors, and reviewed structured edit proposals. Proposals are diffed,
+preflighted across every selected document, applied only to dirty in-memory
+buffers as one undo group, and never saved automatically. Networking and
+credential lookup live only in `folio-assistant-host`, built by
+`scripts/build.sh` or `-DFOLIO_ASSISTANT_HOST=ON`; the editor and UltraLite
+profile do not link libcurl or libsecret. No assistant tools are
+implemented.
 
 Not complete: Tree-sitter, ACP, full docking, graphical icon packs,
 caret-anchored LSP popups, full workspace rename, editable hex, disk treemap,
-remote workspaces, updater, VS Code extension compatibility, assistant edit
-proposals/tools, and real-time collaboration. See
+remote workspaces, updater, VS Code extension compatibility, assistant
+tools, and real-time collaboration. See
 `docs/PHASE5-ASSISTANT-COLLABORATION.md` for the Phase 5 design and
 `docs/PHASE5-DEPENDENCY-EVALUATION.md` for dependency decisions.
 

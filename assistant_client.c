@@ -116,6 +116,7 @@ static int spawn_helper(FolioAssistantClient *client, const char *helper_path)
 
 static int start_common(FolioAssistantClient *client, const char *helper_path,
                         bool test_only, unsigned long generation,
+                        FolioAssistantMode mode,
                         const FolioAssistantProfile *profile,
                         const char *prompt,
                         const FolioAssistantAttachment *attachments,
@@ -131,6 +132,7 @@ static int start_common(FolioAssistantClient *client, const char *helper_path,
     free(client->response);
     folio_assistant_client_init(client);
     client->test_only = test_only;
+    client->mode = mode;
     client->generation = generation;
     client->request_id = 2;
     client->output_limit = profile->output_bytes;
@@ -145,8 +147,9 @@ static int start_common(FolioAssistantClient *client, const char *helper_path,
     initialize = folio_assistant_build_initialize(1);
     request = test_only
                   ? folio_assistant_build_test(2, profile)
-                  : folio_assistant_build_start(2, generation, profile, prompt,
-                                                attachments, attachment_count);
+                  : folio_assistant_build_start(2, generation, mode, profile,
+                                                prompt, attachments,
+                                                attachment_count);
     if (!initialize || !request || send_json(client, initialize) ||
         send_json(client, request)) {
         free(initialize);
@@ -169,18 +172,20 @@ int folio_assistant_client_start_test(FolioAssistantClient *client,
                                       const char *helper_path,
                                       const FolioAssistantProfile *profile)
 {
-    return start_common(client, helper_path, true, 1, profile, NULL, NULL, 0);
+    return start_common(client, helper_path, true, 1,
+                        FOLIO_ASSISTANT_MODE_READ_ONLY, profile, NULL, NULL, 0);
 }
 
 int folio_assistant_client_start(FolioAssistantClient *client,
                                  const char *helper_path,
                                  unsigned long generation,
+                                 FolioAssistantMode mode,
                                  const FolioAssistantProfile *profile,
                                  const char *prompt,
                                  const FolioAssistantAttachment *attachments,
                                  size_t attachment_count)
 {
-    return start_common(client, helper_path, false, generation, profile,
+    return start_common(client, helper_path, false, generation, mode, profile,
                         prompt, attachments, attachment_count);
 }
 

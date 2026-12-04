@@ -9,7 +9,7 @@
 #include "helper_protocol.h"
 
 /* UI-side client for one on-demand folio-assistant-host process.
- * A client is used for one profile test or one read-only request, then
+ * A client is used for one profile test or one assistant request, then
  * closed. It never links provider, TLS, or credential libraries. */
 
 typedef enum {
@@ -27,6 +27,7 @@ typedef struct {
     FolioHelperParser parser;
     FolioAssistantClientState state;
     bool test_only;
+    FolioAssistantMode mode;
     long long request_id;
     unsigned long generation;
     int output_limit;
@@ -52,6 +53,7 @@ int folio_assistant_client_start_test(FolioAssistantClient *client,
 int folio_assistant_client_start(FolioAssistantClient *client,
                                  const char *helper_path,
                                  unsigned long generation,
+                                 FolioAssistantMode mode,
                                  const FolioAssistantProfile *profile,
                                  const char *prompt,
                                  const FolioAssistantAttachment *attachments,
