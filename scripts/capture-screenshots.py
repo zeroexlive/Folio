@@ -3,13 +3,10 @@
 
 Usage: capture-screenshots.py <folio-binary> <workspace> <file> <out-dir>
 
-Requires Xvfb, ffmpeg (x11grab), and python-xlib. A throwaway HOME with a
-local assistant profile is used so the Assistant rail item appears; no
-provider request is made. Collaboration appears when folio-collab-host is
-next to the binary. Coordinates match ui_tokens.h (56px icon rail, 48px
+Requires Xvfb, ffmpeg (x11grab), and python-xlib. A throwaway HOME is
+used. Collaboration appears when folio-collab-host is next to the binary. Coordinates match ui_tokens.h (56px icon rail, 48px
 items) at 1440x900.
 """
-import json
 import os
 import subprocess
 import sys
@@ -54,27 +51,13 @@ def main():
     binary, workspace, source_file, out_dir = sys.argv[1:5]
     os.makedirs(out_dir, exist_ok=True)
     home = os.path.join(out_dir, "home")
-    profile_dir = os.path.join(home, ".config", "folio")
-    os.makedirs(profile_dir, exist_ok=True)
-    with open(os.path.join(profile_dir, "assistant.json"), "w") as fh:
-        json.dump({"version": 1, "profile": {
-            "id": "local", "name": "Local model",
-            "baseUrl": "http://127.0.0.1:11434/v1", "model": "local-model",
-            "credential": {"type": "none", "name": ""},
-            "limits": {"contextBytes": 32768, "outputBytes": 8192,
-                       "timeoutMs": 30000},
-        }}, fh)
-
     xvfb = subprocess.Popen(
         ["Xvfb", DISPLAY, "-screen", "0", f"{WIDTH}x{HEIGHT}x24"],
         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     time.sleep(1)
     env = {**os.environ, "DISPLAY": DISPLAY, "HOME": home,
            "XDG_DATA_HOME": os.path.join(out_dir, "data"),
-           "XDG_CONFIG_HOME": os.path.join(home, ".config"),
-           "FOLIO_ASSISTANT_HOST_PATH": os.path.join(
-               os.path.dirname(os.path.abspath(binary)),
-               "folio-assistant-host")}
+           "XDG_CONFIG_HOME": os.path.join(home, ".config")}
     folio = subprocess.Popen([binary, workspace, source_file], env=env,
                              stdout=subprocess.DEVNULL,
                              stderr=subprocess.DEVNULL)
@@ -88,9 +71,8 @@ def main():
             ("02-search", RAIL_Y[1]),
             ("03-source-control", RAIL_Y[2]),
             ("04-extensions", RAIL_Y[3]),
-            ("05-assistant", RAIL_Y[5]),
-            ("06-collaboration", RAIL_Y[6]),
-            ("07-settings", SETTINGS_Y),
+            ("05-collaboration", RAIL_Y[5]),
+            ("06-settings", SETTINGS_Y),
         ]
         for name, y in surfaces:
             if y is not None:
@@ -98,13 +80,13 @@ def main():
                 time.sleep(1.5)
             grab(out_dir, name)
         # Run last: it executes the current file and opens the output panel.
-        click(disp, RAIL_X, RAIL_Y[6])  # close collaboration panel
+        click(disp, RAIL_X, RAIL_Y[5])  # close collaboration panel
         time.sleep(0.5)
         click(disp, RAIL_X, RAIL_Y[0])
         time.sleep(1)
         click(disp, RAIL_X, RAIL_Y[4])
         time.sleep(2.5)
-        grab(out_dir, "08-run-output")
+        grab(out_dir, "07-run-output")
     finally:
         folio.terminate()
         xvfb.terminate()

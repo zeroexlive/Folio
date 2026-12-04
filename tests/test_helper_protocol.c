@@ -23,11 +23,11 @@ int main(void) {
     size_t frame_len = 0;
     size_t message_len = 0;
     const char *request =
-        "{\"jsonrpc\":\"2.0\",\"id\":7,\"method\":\"assistant/start\","
+        "{\"jsonrpc\":\"2.0\",\"id\":7,\"method\":\"collab/start\","
         "\"params\":{\"generation\":3}}";
     const char *second =
-        "Content-Type: application/json\r\nContent-Length: 45\r\n\r\n"
-        "{\"jsonrpc\":\"2.0\",\"method\":\"assistant/cancel\"}";
+        "Content-Type: application/json\r\nContent-Length: 42\r\n\r\n"
+        "{\"jsonrpc\":\"2.0\",\"method\":\"collab/cancel\"}";
 
     folio_helper_parser_init(&parser);
     assert(!folio_helper_frame_encode(request, strlen(request), &frame,
@@ -40,7 +40,7 @@ int main(void) {
     assert(!strcmp(message, request));
     assert(!folio_helper_validate_envelope(message, message_len, &envelope));
     assert(envelope.kind == FOLIO_HELPER_REQUEST && envelope.id == 7);
-    assert(!strcmp(envelope.method, "assistant/start"));
+    assert(!strcmp(envelope.method, "collab/start"));
     free(message);
     message = NULL;
 

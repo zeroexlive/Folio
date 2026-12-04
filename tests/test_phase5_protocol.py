@@ -8,8 +8,6 @@ import socket
 import struct
 import subprocess
 import sys
-import urllib.error
-import urllib.request
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 FIXTURES = ROOT / "tests" / "fixtures" / "phase5"
@@ -43,7 +41,7 @@ def validate_fixtures():
         schemas[path.name.removesuffix(".schema.json")] = json.loads(
             path.read_text()
         )
-    assert set(schemas) == {"assistant", "collaboration", "helper-envelope"}
+    assert set(schemas) == {"collaboration", "helper-envelope"}
     cases = json.loads((FIXTURES / "messages.json").read_text())
     try:
         import jsonschema
@@ -53,65 +51,6 @@ def validate_fixtures():
         validator = jsonschema.Draft202012Validator(schemas[case["schema"]])
         errors = list(validator.iter_errors(case["payload"]))
         assert bool(errors) != case["valid"], (case["name"], errors)
-
-
-def provider_request(port, model, token="fake-token"):
-    body = json.dumps(
-        {
-            "model": model,
-            "stream": True,
-            "messages": [{"role": "user", "content": "hello"}],
-        }
-    ).encode()
-    request = urllib.request.Request(
-        f"http://127.0.0.1:{port}/v1/chat/completions",
-        data=body,
-        headers={
-            "Authorization": f"Bearer {token}",
-            "Content-Type": "application/json",
-        },
-        method="POST",
-    )
-    return urllib.request.urlopen(request, timeout=5)
-
-
-def test_provider():
-    process, port = start_fixture("fake_assistant_provider.py")
-    try:
-        try:
-            provider_request(port, "fake-model", token="secret-value")
-            raise AssertionError("unauthorized request succeeded")
-        except urllib.error.HTTPError as error:
-            body = error.read().decode()
-            assert error.code == 401
-            assert "secret-value" not in body
-
-        with provider_request(port, "fake-model") as response:
-            events = []
-            for raw in response:
-                line = raw.decode().strip()
-                if line.startswith("data: ") and line != "data: [DONE]":
-                    events.append(json.loads(line[6:]))
-            text = "".join(
-                event["choices"][0]["delta"].get("content", "")
-                for event in events
-            )
-            assert text == "hello world"
-            assert events[-1]["usage"] == {
-                "prompt_tokens": 3,
-                "completion_tokens": 2,
-            }
-
-        with provider_request(port, "fake-malformed") as response:
-            line = response.readline().decode().strip()
-            assert line.startswith("data: ")
-            try:
-                json.loads(line[6:])
-                raise AssertionError("malformed provider event parsed")
-            except json.JSONDecodeError:
-                pass
-    finally:
-        stop(process)
 
 
 class WebSocketClient:
@@ -260,9 +199,8 @@ def test_relay():
 
 def main():
     validate_fixtures()
-    test_provider()
     test_relay()
-    print("Phase 5 schemas, fake provider, and fake relay passed")
+    print("Phase 5 schemas and fake relay passed")
 
 
 if __name__ == "__main__":

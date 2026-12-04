@@ -1,50 +1,42 @@
-# Phase 5 design: real assistant and collaboration
+# Phase 5 design: real collaboration
 
 Date: 2026-12-04
-Status: design baseline; Phase 5.0 protocol spikes, the Phase 5.1
-read-only assistant slice, and Phase 5.2 assistant edit review are
-implemented. Collaboration is not implemented.
+Status: design baseline; Phase 5.0 protocol spikes and the Phase 5.3-5.4
+collaboration slices are implemented.
 
-Phase 5 adds the assistant and live-collaboration elements shown in the
+Phase 5 adds the live-collaboration elements shown in the
 reference only when they are backed by real, explicitly configured services.
 Folio must not show fake teammates, cursors, avatars, model names, token
-counts, or a Go Live state.
+or a Go Live state.
 
 ## Goals
 
-- Keep the editor native, fast, and ultra-lightweight when both features are
+- Keep the editor native, fast, and ultra-lightweight when the feature is
   disabled or unused.
 - Make every code-egress and sharing decision visible and revocable.
-- Support local and remote assistant providers without tying Folio to one
-  vendor.
 - Support self-hostable collaboration without exposing the host filesystem,
   terminal, secrets, or Git credentials.
-- Treat provider and peer output as untrusted input.
+- Treat peer output as untrusted input.
 - Preserve local editing, session recovery, and Git behavior when a service
   fails or disconnects.
 
 ## Non-goals for the first implementation
 
-- A Folio-operated model or collaboration cloud.
+- A Folio-operated collaboration cloud.
 - Automatic workspace indexing or background upload.
-- Assistant shell, filesystem, browser, or network tools.
-- Assistant edits applied without review.
 - Shared terminals, tasks, language servers, debugging, or arbitrary files.
 - Voice, video, screen sharing, or external avatar fetching.
-- Claiming VS Code Live Share or full agent compatibility.
+- Claiming VS Code Live Share compatibility.
 
 ## Architecture
 
-Network, provider, cryptography, and CRDT code stay out of the editor process
+Network, cryptography, and CRDT code stay out of the editor process
 and out of UltraLite startup:
 
 ```text
 Folio UI
-  documents, consent, context preview, edit review, presence rendering
+  documents, consent, presence rendering
       | stdio JSON-RPC, length-prefixed and bounded
-      +-- folio-assistant-host (optional, on demand)
-      |     provider adapters, TLS, credential lookup, streaming
-      |
       +-- folio-collab-host (optional, on demand)
             CRDT state, WSS transport, room cryptography, reconnect
 
@@ -54,16 +46,14 @@ folio-relay (separate optional service)
 
 Build and packaging rules:
 
-- Add separate `FOLIO_ASSISTANT_HOST` and `FOLIO_COLLAB_HOST` options, both
-  defaulting to `OFF` until their first verified slices land.
+- Add a `FOLIO_COLLAB_HOST` option, defaulting to `OFF` until its first
+  verified slice lands.
 - Package helpers separately where the distribution format permits.
 - The UI may contain the small client state machines, but it must not link
-  TLS, provider SDKs, WebSocket, or CRDT libraries.
-- No helper starts at Folio startup. An assistant helper starts on the first
-  configured request and exits after an idle timeout or when disabled. A
-  collaboration helper runs only while joining or hosting a room.
-- If a helper is absent, Settings explains that the optional component is not
-  installed. The floating assistant and presence controls remain hidden.
+  TLS, WebSocket, or CRDT libraries.
+- No helper starts at Folio startup. A collaboration helper runs only
+  while joining or hosting a room.
+- If the helper is absent, the presence controls remain hidden.
 - Helpers receive document data only through IPC. They do not scan the
   workspace and do not inherit broad filesystem authority from Folio.
 - Apply resource limits and, where available, Landlock/seccomp restrictions.
@@ -79,147 +69,11 @@ Use the same broad framing style as Folio's LSP client:
 - Monotonic request IDs, cancellation notifications, and generation tags so
   stale responses cannot update a newer request, document, or room.
 - Maximum frame size of 1 MiB. Larger context and snapshots are chunked into
-  bounded attachments with total byte limits.
-- Bounded inbound and outbound queues. Streaming deltas may be coalesced for
-  display, but edit proposals and collaboration updates may not be dropped.
+  bounded messages with total byte limits.
+- Bounded inbound and outbound queues. Collaboration updates may not be
+  dropped.
 - Structured errors with a stable code, user-safe message, and retryability.
-  Provider response bodies and credentials are never copied into logs.
-
-## Assistant
-
-### Provider model
-
-The first adapter is an OpenAI-compatible chat-completions endpoint because it
-covers both hosted providers and local servers such as Ollama or LM Studio.
-This is a transport choice, not a claim that every compatible server behaves
-identically.
-
-A provider profile contains only non-secret configuration:
-
-- Display name and adapter type.
-- Base URL and model identifier.
-- Credential reference type and name.
-- Optional context, output, timeout, and spending limits.
-- Whether the endpoint is local or remote.
-
-Rules:
-
-- Remote endpoints require HTTPS with certificate verification.
-- Plain HTTP is allowed only for loopback and only after an explicit warning.
-- Redirects are limited and may not downgrade HTTPS or change to an unrelated
-  host without failing the request.
-- Model discovery is optional. A manually entered model always remains
-  possible because provider catalogs differ.
-- Anthropic, Gemini, and Agent Client Protocol adapters can be added behind
-  the same Folio event model later; they are not required for the first slice.
-- The UI shows the configured provider and model exactly as configured. It
-  does not invent a Folio model name.
-
-### Credentials
-
-Secrets never enter Folio settings, session recovery, command lines, logs, or
-IPC context manifests.
-
-Supported credential references, in order of preference:
-
-1. Freedesktop Secret Service item looked up by the assistant helper.
-2. An environment-variable name chosen by the user; the helper reads that one
-   variable from its inherited environment.
-3. No credential, for a local endpoint that does not require one.
-
-The settings UI stores only the reference. It can test a profile without
-sending code. Authentication failures identify the profile but do not echo
-the credential or provider response body.
-
-### Context and consent
-
-The default request contains the user's prompt and, when present, the current
-selection. Nothing else is attached automatically.
-
-Optional attachments are individually selectable:
-
-- Current file or a specified range.
-- Diagnostics for the current file.
-- Current Git diff.
-- Search results or files explicitly chosen by the user.
-
-Before the first request to a remote profile, and whenever attachments change
-materially, Folio shows a context manifest containing attachment type,
-display path, range, byte count, document generation, and content hash. The
-user can inspect the exact text that will be sent. Remembered consent is
-scoped to workspace, provider profile, and attachment classes; it never
-authorizes new files silently.
-
-Local retrieval, if added, runs locally and returns candidate snippets for
-selection. It does not upload an index. Binary files, `.git` internals,
-credential-looking filenames, and ignored files are excluded by default, but
-the UI must state that filename filtering is not a secret-detection guarantee.
-
-Default limits:
-
-- 256 KiB total context per request.
-- 64 KiB streamed output retained per response.
-- 120-second request deadline, configurable per profile.
-- One active request per assistant panel.
-
-Limits are visible when reached. Folio does not silently truncate an
-attachment and then present the result as if the model saw all of it.
-
-### Streaming, usage, and cancellation
-
-The helper normalizes provider streams into `delta`, `usage`, `proposal`,
-`done`, and `error` events. The UI batches redraws and preserves partial text
-after cancellation or failure, clearly labelled as incomplete.
-
-Token usage is shown only when the provider returns it. Cost is shown only
-when the provider returns it or the user configures pricing; estimates are
-labelled as estimates. A profile may set a maximum output-token or estimated
-cost limit, and the helper stops the request when that limit is reached.
-
-Cancel must close or abort the provider request promptly, discard late
-events by request generation, and leave the editor fully usable.
-
-### Edit proposals
-
-The assistant cannot write files. In edit-proposal mode it returns one
-strict JSON object that Folio renders as a diff:
-
-- Stable document ID and generation.
-- SHA-256 of the base document.
-- UTF-8 byte range and exact expected original text. Folio derives and
-  checks the expected-text SHA-256 locally; the model is not asked to
-  compute a hash for an arbitrary subrange.
-- Replacement text and a short rationale.
-- At most 64 non-overlapping edits across at most 16 attached documents.
-
-Edits may target only ranges inside an explicitly attached selection, file,
-or range. Folio preflights every selected entry before Apply. If any
-document changed, the proposal is stale and must be regenerated or manually
-copied; Folio does not fuzzy-apply it. Apply allocates every resulting
-buffer before modifying any document, so malformed, stale, overlapping, or
-multi-file proposals cannot partially apply. Accepted hunks form one undo
-group, mark buffers dirty, and do not save automatically. Saving an affected
-document invalidates that undo group. Rejecting a proposal changes nothing.
-
-### Tools
-
-Shell, filesystem, browser, and arbitrary network tools are deferred. A later
-tool phase requires a separate permission design:
-
-- Read tools limited to explicitly shared workspace paths.
-- Every write or command approved individually unless the user creates a
-  narrow, revocable rule.
-- Canonical path checks, symlink rules, timeouts, output caps, and an audit
-  record for each call.
-- No access to credential stores, SSH agents, terminal sessions, or files
-  outside the workspace by default.
-
-### Transcript privacy
-
-Transcripts live in memory by default and disappear when the panel closes or
-Folio exits. Optional local history is opt-in, stored with mode `0600`, and
-can be exported or deleted from Settings. The provider profile shows that
-remote retention is governed by that provider, not by Folio.
+  Credentials are never copied into logs.
 
 ## Collaboration
 
@@ -353,17 +207,7 @@ participants see only shared buffer changes, not the actor's repository state.
 
 ## User interface
 
-Assistant and collaboration controls appear only when the corresponding
-helper and configuration exist.
-
-Assistant panel states:
-
-- Not configured, with a Settings action.
-- Ready, showing provider, model, attachments, and limits.
-- Streaming, with Cancel and partial-output state.
-- Proposal review, with per-hunk accept/reject and stale-state handling.
-- Error, with retry only when retry cannot duplicate a billable request
-  unknowingly.
+Collaboration controls appear only when the helper exists.
 
 Collaboration states:
 
@@ -384,11 +228,9 @@ Phase 5 must preserve the existing editor budgets:
 
 - Disabled or unused: no helper process, no network connection, and no
   measurable UltraLite startup or idle-memory regression.
-- Assistant helper active: target at most 16 MiB RSS, excluding a local model
-  server process.
 - Collaboration helper active: target at most 24 MiB RSS for ten documents
   and eight participants.
-- Presence and streaming updates do not force continuous redraw when nothing
+- Presence updates do not force continuous redraw when nothing
   visible changed.
 - Applying remote operations to a 1 MiB document must not block input for
   more than one frame budget; larger work is chunked or rejected by limit.
@@ -399,8 +241,6 @@ These are gates to measure, not current results.
 
 | Threat | Required response |
 | --- | --- |
-| Provider returns malicious edits or markup | Render as text/diff, validate ranges and base hashes, require review |
-| Prompt or attachment contains secrets | Exact context preview, scoped consent, no automatic attachments |
 | Credential leaks through logs or argv | Credential references only, helper lookup, redacted errors |
 | Relay reads documents | E2EE by default, metadata exposure disclosed |
 | Viewer submits writes | Relay role enforcement plus client membership verification |
@@ -408,76 +248,21 @@ These are gates to measure, not current results.
 | Peer sends malformed or huge updates | Schema validation, size/rate limits, fuzzing, bounded queues |
 | Shared path escapes workspace | Room document IDs separate from local paths, explicit local mapping |
 | Disconnect duplicates or loses edits | Idempotent updates, state summaries, bounded offline queue |
-| Assistant requests tools | No tools in first slice; later per-call permission design |
 
 ## Implementation slices
 
 ### 5.0 Spikes and protocol fixtures
 
-- Prototype helper IPC with a fake assistant provider and fake relay.
+- Prototype helper IPC with a fake relay.
 - Record CRDT and TLS/WebSocket dependency evaluations.
 - Define versioned JSON schemas and malformed-input fixtures.
 
 Exit gate: dependency, license, size, and memory decisions are recorded.
 
-Phase 5.0 result: bounded helper IPC, schemas/fixtures, a fake provider, and
-a fake relay are implemented and tested. Decisions and local measurements are
+Phase 5.0 result: bounded helper IPC, schemas/fixtures, and a fake relay
+are implemented and tested. Decisions and local measurements are
 recorded in `PHASE5-DEPENDENCY-EVALUATION.md`. Automerge and libwebsockets
 still require minimal-build size/memory measurement before production use.
-
-### 5.1 Assistant read-only slice
-
-- Provider profile and credential-reference settings.
-- OpenAI-compatible streaming adapter for local and remote endpoints.
-- Context manifest, exact preview, cancellation, usage, and errors.
-- No edit application and no tools.
-
-Exit gate: local fake-provider tests cover streaming, cancellation, limits,
-authentication failure, malformed events, and secret non-disclosure.
-
-Phase 5.1 result: `folio-assistant-host` is an optional on-demand helper
-using libcurl/OpenSSL and optional libsecret. Folio stores one non-secret
-profile at `$XDG_CONFIG_HOME/folio/assistant.json` (mode 0600), shows the
-assistant rail item only when the profile and helper exist, and requires
-exact-context review before each remote request. The preview shows the exact
-provider JSON body, including the system instruction and attachment
-wrappers; only the Authorization header is omitted. Attachment paths inside
-the workspace are sent workspace-relative. Profile testing uses the
-provider `/models` endpoint, so a chat-only endpoint without `/models` can
-fail the test even if chat completions would work. Attachments in this slice
-are current selection, current file, and current diagnostics; Git-diff and
-search-result attachments, remembered consent, multiple profiles, edit
-proposals, and tools remain deferred. Fake-provider integration tests cover
-profile test, streaming/usage, authentication failure, malformed SSE,
-output limit, cancellation, missing Secret Service item, and secret
-non-disclosure. Measured helper use during a hanging request was
-12,764 KiB RSS / 9,087 KiB PSS; UltraLite remained 22,012 KiB RSS /
-17,107 KiB PSS with no libcurl/libsecret mapping.
-
-### 5.2 Assistant edit review
-
-- Structured proposals, stale detection, diff review, undo grouping.
-- Multi-file preflight without automatic saving.
-
-Exit gate: stale, overlapping, malformed, and multi-file proposals cannot
-partially apply.
-
-Phase 5.2 result: the assistant panel has Ask and Propose edits modes.
-Edit mode requires an attached selection, current file, or all open files;
-attachment metadata carries document ID, generation, path, byte range, and
-base SHA-256 in the exact-context preview. The provider must return one
-strict version-1 JSON proposal with exact expected text. Folio validates
-UTF-8/control characters, limits, attached ranges, document generation/path/
-base hash, expected text, capacity, and overlap; renders a context diff with
-per-hunk selection; and applies selected hunks only to dirty buffers as one
-undo group. Core tests cover multi-file apply, selected-hunk apply, stale
-second-document rejection without partial change, overlap, malformed
-markdown, outside-selection, and capacity. Fake-provider host tests cover a
-streamed structured proposal. ASan/UBSan and normal GUI passed 18/18;
-UltraLite passed 17/17 with helper integration excluded and measured
-21,060 KiB RSS / 14,378 KiB PSS. The helper measured 12,888 KiB RSS /
-9,335 KiB PSS during a hanging request. No real provider/local model or
-successful Secret Service retrieval has been verified yet.
 
 ### 5.3 Collaboration local prototype
 
@@ -564,18 +349,14 @@ install/remove. No hosted relay, OIDC, or Automerge adoption is included.
 
 ### 5.5 Optional extensions
 
-Only after the above gates: ACP or additional providers, assistant tools,
-shared file-tree operations, OIDC, or a hosted relay. Each requires its own
-permission and privacy review.
+Only after the above gates: shared file-tree operations, OIDC, or a hosted
+relay. Each requires its own permission and privacy review.
 
 Phase 5.5 result: the review is recorded in
-`docs/PHASE5-5-OPTIONAL-EXTENSIONS-REVIEW.md`. ACP is approved only for an
-opt-in fake-agent spike with no filesystem/terminal capabilities and
-deny-by-default permissions; additional providers should start with real
-OpenAI-compatible conformance verification; general assistant tools and
-shared file-tree sync are no-go; OIDC is deferred; a hosted relay is no-go
-until license and operations decisions are made. No optional extension was
-implemented in this phase.
+`docs/PHASE5-5-OPTIONAL-EXTENSIONS-REVIEW.md`. Shared file-tree sync is
+no-go; OIDC is deferred; a hosted relay is no-go until license and
+operations decisions are made. No optional extension was implemented in
+this phase.
 
 Multi-document mapping update: the collaboration panel now lists every
 shared document in the room with mapped/unmapped and dirty state. Joining
@@ -591,9 +372,6 @@ connections cannot starve stdin IPC.
 
 Defaults chosen by this design:
 
-- Assistant first, collaboration second.
-- OpenAI-compatible adapter first; no vendor account required.
-- No assistant tools or automatic edits.
 - Self-hostable relay; no Folio cloud dependency.
 - Invite identity first; OIDC later.
 - End-to-end encryption by default.
@@ -604,8 +382,6 @@ Decisions Lucas should confirm before implementation:
 1. Whether a hosted relay is ever desired, or self-hosting is the only target.
 2. Whether invite-only identity is sufficient for the first release.
 3. Whether E2EE is mandatory even if it delays collaboration.
-4. Which provider profile should be tested first against a real account or
-   local model server.
 
 Until those choices are made, Phase 6 polish can proceed without blocking on
 Phase 5 implementation.

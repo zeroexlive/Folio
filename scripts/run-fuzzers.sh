@@ -42,5 +42,3 @@ run_target() {
 run_target helper helper
 run_target collab-batch collab-batch
 run_target collab-presence collab-presence
-run_target assistant-proposal assistant-proposal
-run_target assistant-sse assistant-sse

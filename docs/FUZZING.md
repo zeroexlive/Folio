@@ -16,8 +16,7 @@ cmake -S . -B build-fuzz \
   -DFOLIO_REQUIRE_CLANGD=ON
 cmake --build build-fuzz -j2 \
   --target folio-fuzz-helper folio-fuzz-collab-batch \
-  folio-fuzz-collab-presence folio-fuzz-assistant-proposal \
-  folio-fuzz-assistant-sse folio-language-test
+  folio-fuzz-collab-presence folio-language-test
 ```
 
 Run every target for 15 seconds each (the CI budget), or pass a longer
@@ -35,8 +34,6 @@ Targets and seed corpora:
 | `folio-fuzz-helper` | Helper envelope and Content-Length frames | `tests/fuzz/corpus/helper/` |
 | `folio-fuzz-collab-batch` | Collaboration CRDT batch JSON | `tests/fuzz/corpus/collab-batch/` |
 | `folio-fuzz-collab-presence` | Collaboration presence JSON and base64 | `tests/fuzz/corpus/collab-presence/` |
-| `folio-fuzz-assistant-proposal` | Assistant edit-proposal JSON | `tests/fuzz/corpus/assistant-proposal/` |
-| `folio-fuzz-assistant-sse` | Assistant SSE stream parser | `tests/fuzz/corpus/assistant-sse/` |
 
 Generated corpus entries accumulate under `build-fuzz/fuzz-corpus/`;
 crash artifacts are written to `build-fuzz/fuzz-artifacts/`. Reproduce a

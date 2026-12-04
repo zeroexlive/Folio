@@ -1,4 +1,3 @@
-#include "../../assistant.h"
 #include "../../collab_crdt.h"
 #include "../../collab_wire.h"
 #include "../../helper_protocol.h"
@@ -13,8 +12,6 @@
  *   1 helper envelope + Content-Length frame parser
  *   2 collaboration CRDT batch JSON
  *   3 collaboration presence JSON + base64
- *   4 assistant edit-proposal JSON
- *   5 assistant SSE stream parser
  * Seed corpora live in tests/fuzz/corpus/<target>/. */
 #ifndef FOLIO_FUZZ_TARGET
 #define FOLIO_FUZZ_TARGET 1
@@ -70,25 +67,6 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
             free(decoded);
             free(text);
         }
-    }
-#elif FOLIO_FUZZ_TARGET == 4
-    {
-        FolioAssistantEditProposal proposal = {0};
-        char error[128];
-        folio_assistant_edit_proposal_parse(input, size, &proposal,
-                                            error, sizeof error);
-        folio_assistant_edit_proposal_free(&proposal);
-    }
-#elif FOLIO_FUZZ_TARGET == 5
-    {
-        FolioAssistantSseParser sse;
-        size_t split = size / 2;
-        folio_assistant_sse_init(&sse);
-        folio_assistant_sse_feed(&sse, input, split, NULL, NULL);
-        folio_assistant_sse_feed(&sse, input + split, size - split,
-                                 NULL, NULL);
-        folio_assistant_sse_finish(&sse, NULL, NULL);
-        folio_assistant_sse_free(&sse);
     }
 #else
 #error "Unknown FOLIO_FUZZ_TARGET"

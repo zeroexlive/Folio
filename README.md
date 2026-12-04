@@ -61,12 +61,12 @@ ctest --test-dir build-fuzz -R clangd_integration --output-on-failure
 ## Current verification
 
 On 2026-12-04, the core sanitizer and normal GUI builds each passed
-**26/26 tests** and the UltraLite build passed **22/22 tests**, including
+**24/24 tests** and the UltraLite build passed **21/21 tests**, including
 real `clangd` 20.1.2 integration (helper integration tests are excluded
-in UltraLite, where the helpers are not built). The five coverage-guided
+in UltraLite, where the helpers are not built). The three coverage-guided
 libFuzzer parser targets each ran 15 seconds under ASan/UBSan with no
-crashes; see `docs/FUZZING.md`. UltraLite measured 21,932 KiB RSS /
-16,899 KiB PSS in the Xvfb benchmark.
+crashes; see `docs/FUZZING.md`. UltraLite measured 21,912 KiB RSS /
+14,764 KiB PSS in the Xvfb benchmark.
 Both GUI profiles stayed running in Xvfb smoke tests. Interactive GUI
 behavior, ARM, packaging on a clean system, and controlled performance
 benchmarks still need verification.
@@ -90,18 +90,6 @@ tokens, Markdown and saved-file diff, read-only hex/SQLite/archive/JSON/image
 previews, disk-usage reporting, tasks, an optional libvterm PTY terminal, and
 a small CommonJS extension API subset.
 
-Phases 5.1-5.2 add an optional assistant: one OpenAI-compatible provider
-profile, credential references (none, environment variable, or Secret
-Service item), explicit selection/file/all-open-files/diagnostics context
-manifest and exact preview, streaming, cancellation, usage, structured
-errors, and reviewed structured edit proposals. Proposals are diffed,
-preflighted across every selected document, applied only to dirty in-memory
-buffers as one undo group, and never saved automatically. Networking and
-credential lookup live only in `folio-assistant-host`, built by
-`scripts/build.sh` or `-DFOLIO_ASSISTANT_HOST=ON`; the editor and UltraLite
-profile do not link libcurl or libsecret. No assistant tools are
-implemented.
-
 Phases 5.3-5.4 add collaboration: optional `folio-collab-host` and
 self-hostable `folio-collab-relay`, explicitly shared text documents with
 multi-document mapping (further shared documents map to new tabs only on
@@ -118,12 +106,12 @@ and audit metadata in SQLite. See `docs/RELAY.md` for self-hosting,
 retention, backup/restore, and systemd packaging. The editor and UltraLite
 profile do not link libwebsockets or libsodium.
 
-Not complete: Tree-sitter, ACP, full docking, graphical icon packs,
+Not complete: Tree-sitter, full docking, graphical icon packs,
 caret-anchored LSP popups, full workspace rename, editable hex, disk treemap,
-remote workspaces, updater, VS Code extension compatibility, assistant
-tools, and hosted collaboration. See
+remote workspaces, updater, VS Code extension compatibility, and
+hosted collaboration. See
 `docs/PHASE5-5-OPTIONAL-EXTENSIONS-REVIEW.md` for the Phase 5.5 gates and
-`docs/PHASE5-ASSISTANT-COLLABORATION.md` for the Phase 5 design and
+`docs/PHASE5-COLLABORATION.md` for the Phase 5 design and
 `docs/PHASE5-DEPENDENCY-EVALUATION.md` for dependency decisions.
 
 No project license file is present yet. A license must be chosen before

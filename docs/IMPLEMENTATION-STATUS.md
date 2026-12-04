@@ -11,24 +11,17 @@ behavior from GUI integration that has only been smoke-tested.
 ## Verified
 
 - Coverage-guided libFuzzer targets for the helper, collaboration
-  batch/presence/base64, assistant proposal, and assistant SSE parsers
-  (`docs/FUZZING.md`), each run 15 seconds under ASan/UBSan on
-  2026-12-04 with no crashes after fixing the two defects below.
-  Fuzzing found and fixed a length-ignoring presence JSON parse
-  (heap-buffer-overflow on non-NUL-terminated input) and an assistant
-  proposal parse that left its output uninitialized on empty input.
+  batch/presence/base64 parsers (`docs/FUZZING.md`), each run 15 seconds
+  under ASan/UBSan on 2026-12-04 with no crashes after fixing the defect
+  below. Fuzzing found and fixed a length-ignoring presence JSON parse
+  (heap-buffer-overflow on non-NUL-terminated input).
+- GUI and ASan/UBSan builds passed 24/24 tests; UltraLite passed 21/21
+  (helper integration excluded), measured 21,912 KiB RSS / 14,764 KiB PSS
+  in the Xvfb benchmark, with no libwebsockets/libsodium mapping.
 - Real `clangd` 20.1.2 integration passed on 2026-12-04 (initialize,
   definition, hover, completion, semantic tokens, diagnostics,
   multi-document sync, buffer growth). It exposed and fixed an LSP
   `Content-Length` validation bug that rejected every server message.
-- Core-only ASan/UBSan build with assistant helper: 18/18 tests passed,
-  excluding optional `clangd_integration` when `clangd` is absent.
-- Normal SDL2/CUI GUI build with assistant helper: compiled, 18/18 tests
-  passed, Xvfb smoke test stayed running.
-- UltraLite private static SDL2 build: compiled, 17/17 tests passed
-  (assistant-helper integration excluded), Xvfb smoke test stayed running,
-  no shared SDL/OpenGL/Mesa/LLVM/libcurl/libsecret mappings. Benchmark:
-  21,060 KiB RSS / 14,378 KiB PSS.
 - Production Explorer filesystem operations are dirfd-relative after
   canonicalization and covered by `tests/test_explorer_fs.c`.
 - LSP UTF-16 conversion covers LF, CRLF, CR, astral characters, and invalid
@@ -59,18 +52,6 @@ behavior from GUI integration that has only been smoke-tested.
   previews, and workspace disk-usage reporting.
 - Tasks, output console, and optional libvterm interactive PTY terminal.
 - Small CommonJS extension API subset with Open VSX download/install support.
-- Optional Phase 5.1-5.2 assistant with one OpenAI-compatible profile,
-  credential references, explicit context manifest/preview, streaming,
-  cancellation, usage, errors, and structured edit-proposal review.
-  Proposals carry document ID/generation/base hash, byte ranges, exact
-  expected text, replacement, and rationale; selected hunks are diffed and
-  preflighted across all affected documents before applying to dirty buffers
-  as one undo group. Nothing is saved automatically. Networking/credential
-  lookup are confined to `folio-assistant-host`; fake-provider tests cover
-  streaming, edit proposals, auth failure, malformed events/proposals,
-  output limits, cancellation, stale/overlap/multi-file rejection, and
-  secret non-disclosure. Helper benchmark during a hanging request:
-  12,888 KiB RSS / 9,335 KiB PSS.
 - Optional Phase 5.3-5.4 collaboration with `folio-collab-host` and
   self-hostable `folio-collab-relay`: explicitly shared text documents
   with multi-document mapping (the first shared document maps onto the
@@ -101,15 +82,14 @@ behavior from GUI integration that has only been smoke-tested.
 
 ## Not complete
 
-Tree-sitter, ACP, full docking, graphical icon packs, caret-anchored LSP
+Tree-sitter, full docking, graphical icon packs, caret-anchored LSP
 popups, full workspace rename, editable hex, disk treemap, remote workspaces,
-updater, full VS Code extension compatibility, assistant tools, and
+updater, full VS Code extension compatibility, and
 hosted collaboration. Phase 5.5 review is in
 `docs/PHASE5-5-OPTIONAL-EXTENSIONS-REVIEW.md`. Phase 5 design is in
-`docs/PHASE5-ASSISTANT-COLLABORATION.md`; Phases 5.1-5.4 implement the
-assistant read-only/edit-review slices and collaboration with a hardened
-self-hostable relay. Automerge evaluation, hosted relay/OIDC, and assistant
-tools remain later work.
+`docs/PHASE5-COLLABORATION.md`; Phases 5.3-5.4 implement collaboration
+with a hardened self-hostable relay. Automerge evaluation and hosted
+relay/OIDC remain later work.
 
 See `docs/AUDIT.md` for the detailed P0 audit and `docs/UI-ROADMAP.md` for
 the phased reference-UI plan. Phase 1 establishes the reference design tokens,

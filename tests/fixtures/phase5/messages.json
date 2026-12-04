@@ -1,113 +1,5 @@
 [
   {
-    "name": "assistant start",
-    "payload": {
-      "id": 2,
-      "jsonrpc": "2.0",
-      "method": "assistant/start",
-      "params": {
-        "generation": 1,
-        "profile": {
-          "id": "default",
-          "name": "Fake",
-          "baseUrl": "http://127.0.0.1:11434/v1",
-          "model": "fake-model",
-          "credential": {
-            "type": "env",
-            "name": "FOLIO_TEST_KEY"
-          },
-          "limits": {
-            "contextBytes": 262144,
-            "outputBytes": 65536,
-            "timeoutMs": 120000
-          }
-        },
-        "prompt": "Explain this selection",
-        "attachments": [
-          {
-            "id": "selection-1",
-            "kind": "selection",
-            "path": "src/main.c",
-            "range": {
-              "start": 0,
-              "end": 5
-            },
-            "bytes": 5,
-            "generation": 1,
-            "sha256": "2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824",
-            "text": "hello",
-            "documentId": 42,
-            "baseSha256": "2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824"
-          }
-        ],
-        "mode": "read-only"
-      }
-    },
-    "schema": "assistant",
-    "valid": true
-  },
-  {
-    "name": "assistant delta",
-    "payload": {
-      "jsonrpc": "2.0",
-      "method": "assistant/delta",
-      "params": {
-        "generation": 1,
-        "requestId": 1,
-        "text": "hello"
-      }
-    },
-    "schema": "assistant",
-    "valid": true
-  },
-  {
-    "name": "assistant attachment too large",
-    "payload": {
-      "id": 2,
-      "jsonrpc": "2.0",
-      "method": "assistant/start",
-      "params": {
-        "generation": 1,
-        "profile": {
-          "id": "default",
-          "name": "Fake",
-          "baseUrl": "http://127.0.0.1:11434/v1",
-          "model": "fake-model",
-          "credential": {
-            "type": "env",
-            "name": "FOLIO_TEST_KEY"
-          },
-          "limits": {
-            "contextBytes": 262144,
-            "outputBytes": 65536,
-            "timeoutMs": 120000
-          }
-        },
-        "prompt": "Explain",
-        "attachments": [
-          {
-            "id": "selection-1",
-            "kind": "selection",
-            "path": "src/main.c",
-            "range": {
-              "start": 0,
-              "end": 262145
-            },
-            "bytes": 262145,
-            "generation": 1,
-            "sha256": "2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824",
-            "text": "hello",
-            "documentId": 42,
-            "baseSha256": "2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824"
-          }
-        ],
-        "mode": "read-only"
-      }
-    },
-    "schema": "assistant",
-    "valid": false
-  },
-  {
     "name": "collaboration update",
     "payload": {
       "docId": "doc-1",
@@ -142,7 +34,7 @@
       "jsonrpc": "2.0",
       "result": {
         "capabilities": [
-          "assistant"
+          "collaboration"
         ],
         "protocolVersion": "1.0"
       }

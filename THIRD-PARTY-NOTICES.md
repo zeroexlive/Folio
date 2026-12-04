@@ -15,8 +15,6 @@ the exact license texts for the dependency versions they ship.
 | SQLite | core/relay | Public domain |
 | libarchive | core | BSD-style |
 | libvterm (optional) | GUI terminal | MIT |
-| libcurl and OpenSSL (optional) | assistant helper | curl / Apache-2.0 style |
-| libsecret (optional) | assistant helper | LGPL-2.1-or-later |
 | libwebsockets (optional) | collaboration helper/relay | LGPL-2.1 with static-linking exception |
 | libsodium (optional) | collaboration helper/relay | ISC |
 | Git, clangd and other language servers, Node.js (optional external tools) | editor features/extensions | Their own licenses; not bundled |
