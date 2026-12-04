@@ -66,7 +66,7 @@ cat > "$work/debian/control" <<EOF
 Source: folio
 Section: editors
 Priority: optional
-Maintainer: Folio local packager <local@localhost>
+Maintainer: Lucas (zeroexlive) <84627588+zeroexlive@users.noreply.github.com>
 
 Package: folio
 Architecture: any
@@ -82,7 +82,7 @@ Version: $version
 Section: editors
 Priority: optional
 Architecture: $arch
-Maintainer: Folio local packager <local@localhost>
+Maintainer: Lucas (zeroexlive) <84627588+zeroexlive@users.noreply.github.com>
 Installed-Size: $size
 Depends: $deps, python3 (>= 3.9)
 Recommends: git
@@ -95,6 +95,8 @@ EOF
 (cd "$stage" && find usr -type f -print0 | sort -z | xargs -0 md5sum > DEBIAN/md5sums)
 mkdir -p "$root/dist"
 out="$root/dist/folio_${version}_${arch}.deb"
+# dpkg-deb rejects control/data dirs outside 0755-0775 (restrictive umask).
+find "$stage" -type d -exec chmod 755 {} +
 dpkg-deb --root-owner-group --build "$stage" "$out"
 dpkg-deb --info "$out"
 printf '\nPackage: %s\nInstall: sudo apt install %s\n' "$out" "$out"

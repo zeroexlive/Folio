@@ -13,8 +13,9 @@ boundary.
   document/presence payloads, and never saves, commits, or pushes.
 - The relay is self-hostable, stores ciphertext plus metadata, and requires
   TLS for non-loopback use.
-- Folio is Apache-2.0 licensed. Operating a hosted service still needs a
-  maintainer/contact path and operations decisions.
+- Folio is Apache-2.0 licensed with a maintainer/contact path
+  (`SECURITY.md`). Operating a hosted service still needs operations
+  decisions.
 
 ## Decision matrix
 
@@ -81,7 +82,8 @@ dashboards.
 
 Revisit only after Lucas decides:
 
-- maintainer and public contact/security disclosure path;
+- operations ownership and public contact/security disclosure path
+  for the hosted service (project path: `SECURITY.md`);
 - whether hosting is a product goal or self-hosting remains the only target;
 - data-retention, deletion, abuse, and transparency commitments;
 - identity model (invites only vs OIDC/accounts) and quota enforcement;

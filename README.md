@@ -61,18 +61,22 @@ ctest --test-dir build-fuzz -R clangd_integration --output-on-failure
 
 ## Current verification
 
-On 2026-12-04, the core sanitizer and normal GUI builds each passed
-**24/24 tests** and the UltraLite build passed **21/21 tests**, including
+On 2026-12-04, the normal GUI build passed **25/25 tests** (including
+libvterm integration), the core sanitizer build **24/24**, and the
+UltraLite build **21/21 tests**, including
 real `clangd` 20.1.2 integration (helper integration tests are excluded
-in UltraLite, where the helpers are not built). The three coverage-guided
-libFuzzer parser targets each ran 15 seconds under ASan/UBSan with no
-crashes; see `docs/FUZZING.md`. UltraLite measured 21,912 KiB RSS /
+in UltraLite, where the helpers are not built). The four coverage-guided
+libFuzzer targets (three parsers plus CRDT operation sequences) each ran
+45 seconds under ASan/UBSan with no crashes or replica divergence; see
+`docs/FUZZING.md`. UltraLite measured 21,912 KiB RSS /
 14,764 KiB PSS in the Xvfb benchmark.
 Both GUI profiles stayed running in Xvfb smoke tests. aarch64 and armv7
 cross-builds (zig cc, Alpine musl sysroots) each passed 21/21 tests under
-qemu-user and the GUI stayed up under Xvfb; see `docs/ARM.md`. Interactive
-GUI behavior, real ARM hardware, packaging on a clean system, and
-controlled performance benchmarks still need verification.
+qemu-user, the Debian arm64 glibc build 22/22, and UltraLite aarch64
+20/20, with the GUI up under Xvfb in each; see `docs/ARM.md`. The .deb
+package builds, installs, launches, and removes cleanly on Ubuntu 24.04.
+Interactive GUI behavior, real ARM hardware, and controlled performance
+benchmarks still need verification.
 
 See:
 

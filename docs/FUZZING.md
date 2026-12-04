@@ -16,7 +16,7 @@ cmake -S . -B build-fuzz \
   -DFOLIO_REQUIRE_CLANGD=ON
 cmake --build build-fuzz -j2 \
   --target folio-fuzz-helper folio-fuzz-collab-batch \
-  folio-fuzz-collab-presence folio-language-test
+  folio-fuzz-collab-presence folio-fuzz-crdt-sequence folio-language-test
 ```
 
 Run every target for 15 seconds each (the CI budget), or pass a longer
@@ -34,6 +34,11 @@ Targets and seed corpora:
 | `folio-fuzz-helper` | Helper envelope and Content-Length frames | `tests/fuzz/corpus/helper/` |
 | `folio-fuzz-collab-batch` | Collaboration CRDT batch JSON | `tests/fuzz/corpus/collab-batch/` |
 | `folio-fuzz-collab-presence` | Collaboration presence JSON and base64 | `tests/fuzz/corpus/collab-presence/` |
+| `folio-fuzz-crdt-sequence` | CRDT operation sequences: two replicas generate insert/delete ops, exchange them reordered with duplicates, and must converge | `tests/fuzz/corpus/crdt-sequence/` |
+
+On 2026-12-04 all four targets ran 45 seconds each under ASan/UBSan
+(about 6.7M units total; 71k CRDT sequences) with no crashes or
+divergence.
 
 Generated corpus entries accumulate under `build-fuzz/fuzz-corpus/`;
 crash artifacts are written to `build-fuzz/fuzz-artifacts/`. Reproduce a

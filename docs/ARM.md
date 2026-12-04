@@ -13,7 +13,11 @@ The sysroot needs the development packages for Folio's dependencies:
 `libvterm-dev`, `libwebsockets-dev`, `libsodium-dev`, `openssl-dev`
 (libarchive's pkg-config file requires libcrypto), `musl-dev`, and
 `linux-headers`, plus their runtime dependencies, extracted for the
-target architecture.
+target architecture. The UltraLite private-SDL build additionally
+needs the X11 development packages (`xorgproto`, `libx11-dev`,
+`libxext-dev`, `libxcursor-dev`, `libxi-dev`, `libxfixes-dev`,
+`libxrandr-dev`, `libxrender-dev`, `libxss-dev`); without them SDL
+silently builds with X11 video disabled.
 
 ## Build
 
@@ -66,5 +70,33 @@ script at `<name>` that execs the wrapper on the real binary.
 - armv7: full GUI build; 21/21 CTest tests pass under qemu (install
   tests excluded); the GUI launches and stays up under Xvfb.
 
-Still open: real ARM hardware, a glibc distribution build, ARM
-performance/memory measurements, and UltraLite private-SDL ARM build.
+## glibc (Debian arm64)
+
+`cmake/toolchains/zig-aarch64-gnu.cmake` targets `aarch64-linux-gnu.2.36`
+against a Debian bookworm arm64 sysroot (the same `-dev` packages as
+above, Debian names: `libc6-dev`, `libjson-c-dev`, `libsqlite3-dev`,
+`libarchive-dev`, `libsdl2-dev`, `libvterm-dev`, `libwebsockets-dev`,
+`libsodium-dev`, `libssl-dev`). Debian multiarch needs
+`PKG_CONFIG_LIBDIR=$FOLIO_SYSROOT/usr/lib/aarch64-linux-gnu/pkgconfig:...`
+and `-DSDL2_DIR=$FOLIO_SYSROOT/usr/lib/aarch64-linux-gnu/cmake/SDL2`.
+The qemu wrapper runs `lib/ld-linux-aarch64.so.1` with a library path
+covering `usr/lib/aarch64-linux-gnu` (plus its `pulseaudio` subdir for
+SDL's PulseAudio driver); set `LIBGL_DRIVERS_PATH` to the sysroot
+`usr/lib/aarch64-linux-gnu/dri` for the GUI under Xvfb.
+
+Verified 2026-12-04: full GUI build, 22/22 CTest under qemu (install
+tests excluded), GUI stays up under Xvfb.
+
+## UltraLite ARM64
+
+The private static SDL profile also cross-builds: build SDL2 static
+with the same zig toolchain and UltraLite options from
+`scripts/build-ultralite.sh`, install it to a prefix, then configure
+Folio with `-DFOLIO_ULTRALITE=ON -DFOLIO_ULTRALITE_PRIVATE_SDL=ON
+-DSDL2_DIR=<prefix>/lib/cmake/SDL2 -DFOLIO_CUI_DIR=<cui-lite>`.
+Verified 2026-12-04: aarch64 UltraLite builds, 20/20 CTest under qemu
+(install test excluded), no shared SDL/OpenGL/Mesa NEEDED entries, GUI
+stays up under Xvfb.
+
+Still open: real ARM hardware and ARM performance/memory
+measurements.
