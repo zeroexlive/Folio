@@ -1,7 +1,8 @@
 # Phase 5 design: real assistant and collaboration
 
 Date: 2026-12-04
-Status: design baseline; neither service is implemented yet.
+Status: design baseline; Phase 5.0 protocol spikes are implemented, but
+neither service is implemented yet.
 
 Phase 5 adds the assistant and live-collaboration elements shown in the
 reference only when they are backed by real, explicitly configured services.
@@ -411,6 +412,11 @@ These are gates to measure, not current results.
 - Define versioned JSON schemas and malformed-input fixtures.
 
 Exit gate: dependency, license, size, and memory decisions are recorded.
+
+Phase 5.0 result: bounded helper IPC, schemas/fixtures, a fake provider, and
+a fake relay are implemented and tested. Decisions and local measurements are
+recorded in `PHASE5-DEPENDENCY-EVALUATION.md`. Automerge and libwebsockets
+still require minimal-build size/memory measurement before production use.
 
 ### 5.1 Assistant read-only slice
 

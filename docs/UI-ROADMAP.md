@@ -215,6 +215,11 @@ Exit gate: enabled services have privacy, cancellation, failure, cost,
 permission, convergence, and resource controls verified by tests. Design
 completion alone does not mark either service implemented.
 
+Phase 5.0 protocol spikes are complete: bounded helper IPC, schemas and
+fixtures, fake provider/relay tests, and dependency decisions are recorded.
+Assistant implementation starts at 5.1; collaboration still requires CRDT
+and libwebsockets minimal-build measurement.
+
 ## Phase 6 — Polish, accessibility, and release hardening
 
 Purpose: make the reference UI dependable on real machines.

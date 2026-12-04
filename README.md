@@ -79,7 +79,8 @@ Not complete: Tree-sitter, ACP, full docking, graphical icon packs,
 caret-anchored LSP popups, full workspace rename, editable hex, disk treemap,
 remote workspaces, updater, VS Code extension compatibility, assistant
 providers, and real-time collaboration. See
-`docs/PHASE5-ASSISTANT-COLLABORATION.md` for the Phase 5 design baseline.
+`docs/PHASE5-ASSISTANT-COLLABORATION.md` for the Phase 5 design baseline and
+`docs/PHASE5-DEPENDENCY-EVALUATION.md` for the Phase 5.0 spike results.
 
 No project license file is present yet. A license must be chosen before
 public distribution.

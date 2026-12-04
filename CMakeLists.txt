@@ -65,6 +65,7 @@ add_library(folio-core STATIC
   explorer_fs.c
   session_store.c
   result_tag.c
+  helper_protocol.c
 )
 folio_target_defaults(folio-core)
 target_link_libraries(folio-core PUBLIC
@@ -159,12 +160,18 @@ if(BUILD_TESTING)
   folio_add_test(folio-explorer-fs-test tests/test_explorer_fs.c explorer_filesystem)
   folio_add_test(folio-session-test tests/test_session_store.c session_recovery)
   folio_add_test(folio-result-tag-test tests/test_result_tag.c result_tag)
+  folio_add_test(folio-helper-protocol-test tests/test_helper_protocol.c
+                 helper_protocol)
   find_package(Python3 COMPONENTS Interpreter QUIET)
   if(Python3_Interpreter_FOUND)
     add_test(NAME extension_manager
       COMMAND ${Python3_EXECUTABLE}
               ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_folio_ext.py)
     set_tests_properties(extension_manager PROPERTIES TIMEOUT 30)
+    add_test(NAME phase5_protocol
+      COMMAND ${Python3_EXECUTABLE}
+              ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_phase5_protocol.py)
+    set_tests_properties(phase5_protocol PROPERTIES TIMEOUT 30)
   endif()
 
   find_program(FOLIO_CLANGD clangd)
