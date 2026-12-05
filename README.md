@@ -7,7 +7,9 @@ ARM64/ARMv7 cross-builds are verified under qemu-user
 (see `docs/ARM.md`); real ARM hardware is not yet tested.
 
 This is an incremental development snapshot, not a stable release. The
-classic CUI editor is the default; the advanced editor is experimental.
+classic CUI editor is the default for languages it can tokenize; Folio's
+own editor surface is used automatically for the other built-in and custom
+syntax languages, and can be enabled for every language in Settings.
 Documents are currently limited to 1 MiB.
 
 ## Build on Ubuntu
@@ -84,6 +86,7 @@ See:
 - `docs/FUZZING.md` for coverage-guided fuzzing and clangd integration.
 - `docs/ARM.md` for ARM cross-builds and qemu test setup.
 - `docs/IMPLEMENTATION-STATUS.md` for feature status.
+- `docs/SYNTAX-LANGUAGES.md` for built-in/custom syntax highlighting.
 - `ULTRALITE.md` for the private SDL profile and memory measurements.
 - `TEST-RESULTS.txt` for the latest recorded test run.
 
@@ -91,7 +94,8 @@ See:
 
 Implemented or partially implemented areas include session/dirty-buffer
 recovery, Explorer file operations,
-workspace search, themes and file-icon themes, Git status/diff/log/graph and
+workspace search, syntax highlighting for 130+ built-in languages plus
+user-defined JSON language definitions, themes and file-icon themes, Git status/diff/log/graph and
 basic stage/commit/branch/team operations, multi-document LSP with
 diagnostics/completion/hover/definition/references/limited rename/semantic
 tokens, Markdown and saved-file diff, read-only hex/SQLite/archive/JSON/image

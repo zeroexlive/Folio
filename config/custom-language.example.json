@@ -1,0 +1,53 @@
+{
+  "annotations": true,
+  "blockComments": [
+    [
+      "/*",
+      "*/"
+    ]
+  ],
+  "constants": [
+    "true",
+    "false",
+    "null"
+  ],
+  "extensions": [
+    "nova"
+  ],
+  "filenames": [
+    "Novafile"
+  ],
+  "id": "novalang",
+  "keywords": [
+    "orbit",
+    "launch",
+    "return",
+    "if",
+    "else"
+  ],
+  "lineComments": [
+    "//"
+  ],
+  "name": "NovaLang",
+  "strings": [
+    [
+      "\"",
+      "\""
+    ],
+    [
+      "'",
+      "'"
+    ],
+    [
+      "`",
+      "`"
+    ]
+  ],
+  "types": [
+    "Rocket",
+    "Int",
+    "String",
+    "Bool"
+  ],
+  "variables": true
+}

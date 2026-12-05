@@ -1,5 +1,6 @@
 #define _POSIX_C_SOURCE 200809L
 #include "lsp.h"
+#include "syntax.h"
 #include <unistd.h>
 #include <fcntl.h>
 #include <signal.h>
@@ -18,7 +19,7 @@ static void str(json_object*j,const char*k,const char*v){json_object_object_add(
 static void num(json_object*j,const char*k,int v){json_object_object_add(j,k,json_object_new_int(v));}
 static json_object *get(json_object*j,const char*k){json_object*v=NULL;return j&&json_object_object_get_ex(j,k,&v)?v:NULL;}
 const char*lsp_tool(int m){switch(m){case 1:case 2:return "clangd";case 3:return "pylsp";case 4:case 5:return "typescript-language-server";case 6:return "rust-analyzer";case 7:return "gopls";case 8:return "vscode-json-language-server";case 10:return "vscode-html-language-server";case 11:return "vscode-css-language-server";case 16:return "lua-language-server";default:return NULL;}}
-const char*lsp_language(int m){static const char*names[]={"plaintext","c","cpp","python","javascript","typescript","rust","go","json","shellscript","html","css","markdown","java","php","ruby","lua","sql","yaml","nix","plaintext"};return m>=0&&m<=20?names[m]:names[0];}
+const char*lsp_language(int m){return syntax_language_id(m);}
 int lsp_uri(const char*p,char*out,size_t cap){size_t n=0;if(*p!='/'||cap<8)return -1;memcpy(out,"file://",7);n=7;for(;*p;p++){unsigned char c=*p;bool safe=(c>='a'&&c<='z')||(c>='A'&&c<='Z')||(c>='0'&&c<='9')||strchr("/-._~",c);if(n+(safe?1:3)>=cap)return -1;if(safe)out[n++]=c;else{snprintf(out+n,4,"%%%02X",c);n+=3;}}out[n]=0;return 0;}
 static int hex(char c){if(c>='0'&&c<='9')return c-'0';if(c>='a'&&c<='f')return c-'a'+10;if(c>='A'&&c<='F')return c-'A'+10;return -1;}
 int lsp_path(const char*u,char*out,size_t cap){if(strncmp(u,"file:///",8))return -1;u+=7;size_t n=0;while(*u){int c=(unsigned char)*u++;if(c=='%'){if(!u[0]||!u[1])return -1;int a=hex(u[0]),b=hex(u[1]);if(a<0||b<0)return -1;c=a*16+b;u+=2;}if(!c||n+1>=cap)return -1;out[n++]=(char)c;}out[n]=0;return 0;}
