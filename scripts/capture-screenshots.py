@@ -19,8 +19,9 @@ except ImportError:
     sys.exit("python-xlib required: pip install python-xlib")
 
 DISPLAY = ":98"
-WIDTH, HEIGHT = 1440, 900
-RAIL_X = 28
+WIDTH = int(os.environ.get("FOLIO_CAPTURE_WIDTH", "1440"))
+HEIGHT = int(os.environ.get("FOLIO_CAPTURE_HEIGHT", "900"))
+RAIL_X = 22 if WIDTH < 680 else 28
 # Rail item centers: title bar ~56px, pad 8, item 48, gap 6.
 RAIL_Y = [88 + 54 * i for i in range(8)]
 SETTINGS_Y = HEIGHT - 52
@@ -57,7 +58,9 @@ def main():
     time.sleep(1)
     env = {**os.environ, "DISPLAY": DISPLAY, "HOME": home,
            "XDG_DATA_HOME": os.path.join(out_dir, "data"),
-           "XDG_CONFIG_HOME": os.path.join(home, ".config")}
+           "XDG_CONFIG_HOME": os.path.join(home, ".config"),
+           "FOLIO_WINDOW_WIDTH": str(WIDTH),
+           "FOLIO_WINDOW_HEIGHT": str(HEIGHT)}
     folio = subprocess.Popen([binary, workspace, source_file], env=env,
                              stdout=subprocess.DEVNULL,
                              stderr=subprocess.DEVNULL)
