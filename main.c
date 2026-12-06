@@ -1561,8 +1561,7 @@ static const float folio_logo_paths[][2]={
  {73,280},{82,160},{142,91},{244,91},{359,91},{396,91},{424,79},{446,60},{451,56},{450,63},{441,141},{400,191},{333,191},{228,191},{162,191},{111,218},{76,281},{73,286},{73,280},
  {61,448},{61,394},{61,307},{117,241},{210,241},{322,241},{349,241},{372,230},{387,216},{391,212},{390,219},{382,282},{343,328},{296,328},{208,328},{66,450},{61,454},{61,448},{61,448}};
 static void paint_brand(cui_ctx*ui,cui_rect r,void*u){(void)u;
- cui_draw_rect(ui,r,CUI_CORNERS(8),CUI_RGB(0x0a0a0c));
- /* SVG-only logo: 4x supersampled coverage of the F-06 paths, cached once. */
+ /* White F-06 logo only: no background tile. SVG paths, cached coverage. */
  enum{GRID=136,SEG=16,MAXP=512};
  static unsigned char cover[GRID*GRID];static bool ready;
  if(!ready){ready=true;
