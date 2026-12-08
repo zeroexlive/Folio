@@ -47,7 +47,7 @@ int main(void)
     assert(FOLIO_UI_SIDEBAR_DEFAULT == 276);
     assert(FOLIO_UI_SIDEBAR_MIN == 240);
     assert(FOLIO_UI_SIDEBAR_MAX == 420);
-    assert(FOLIO_UI_COMMAND_WIDTH == 220);
+    assert(FOLIO_UI_COMMAND_WIDTH == 300);
     assert(FOLIO_UI_AI_WIDTH == 485);
     assert(FOLIO_UI_AI_HEIGHT == 119);
     assert(FOLIO_UI_AI_RIGHT_OFFSET == 18);
