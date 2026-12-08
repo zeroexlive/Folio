@@ -19,10 +19,10 @@
 #define FOLIO_UI_SIDEBAR_DEFAULT 276
 #define FOLIO_UI_TITLE_BAR_PAD 12
 #define FOLIO_UI_BRAND_SIZE 34
-#define FOLIO_UI_COMMAND_WIDTH 160 /* 420 overflowed at 1330px and clipped
- * the header icons; 240 still left Preview/Language/Terminal truncated
- * once the bell/account icons were removed. 160px with the short label
- * leaves room for all eight menu labels in full at 1330px. */
+#define FOLIO_UI_COMMAND_WIDTH 220 /* 160px was the Phase 2 fix when the
+ * header row gap was 6px; with the gap at 0 the freed ~78px lets the
+ * search grow to 220px while all eight menu labels still fit in full
+ * at 1330px. (240px would leave no slack.) */
 #define FOLIO_UI_RAIL_WIDTH 52
 #define FOLIO_UI_RAIL_ITEM_HEIGHT 48
 #define FOLIO_UI_RAIL_ICON_SIZE 24
